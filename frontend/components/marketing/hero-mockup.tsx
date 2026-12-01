@@ -22,12 +22,12 @@ export function HeroMockup() {
         initial={{ opacity: 0, y: 24 }}
         animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 24 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className="bg-white border border-[#E5E5E0] shadow-[0_2px_12px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)] overflow-hidden"
+        className="bg-white border border-[#E5E5E0] overflow-hidden"
       >
         {/* Top Header Bar */}
         <div className="bg-[#FAF9F5] border-b border-[#E5E5E0] px-4 py-2.5 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#166534]" />
+            <span className="w-1.5 h-1.5 bg-[#166534]" />
             <span className="font-semibold text-[#1C1C1C]">
               SAMPLE CONTRACT — MASTER SERVICES AGREEMENT
             </span>
@@ -141,9 +141,9 @@ export function HeroMockup() {
                 initial={{ opacity: 0, x: 20 }}
                 animate={isInView ? { opacity: 1, x: 0 } : { opacity: 0, x: 20 }}
                 transition={{ duration: 0.5, delay: 0.3 }}
-                className="bg-white border border-[#E5E5E0] p-3.5 text-left shadow-xs"
+                className="bg-white border border-[#E5E5E0] p-3.5 text-left"
               >
-                <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider mb-1">
+                <div className="text-[9px] font-mono font-bold uppercase tracking-wider flex items-center justify-between mb-1">
                   <span className="text-[#991B1B] font-bold flex items-center gap-1">
                     <span className="inline-block w-1.5 h-1.5 bg-[#991B1B]" />
                     HIGH SEVERITY
@@ -168,7 +168,7 @@ export function HeroMockup() {
                 initial={{ opacity: 0, x: 20 }}
                 animate={isInView ? { opacity: 1, x: 0 } : { opacity: 0, x: 20 }}
                 transition={{ duration: 0.5, delay: 0.45 }}
-                className="bg-white border border-[#E5E5E0] p-3.5 text-left shadow-xs"
+                className="bg-white border border-[#E5E5E0] p-3.5 text-left"
               >
                 <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider mb-1">
                   <span className="text-[#991B1B] font-bold flex items-center gap-1">
@@ -191,7 +191,7 @@ export function HeroMockup() {
               </motion.div>
 
               {/* Card 3: Medium Severity */}
-              <div className="bg-white border border-[#E5E5E0] p-3.5 text-left shadow-xs">
+              <div className="bg-white border border-[#E5E5E0] p-3.5 text-left">
                 <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider mb-1">
                   <span className="text-[#854D0E] font-bold flex items-center gap-1">
                     <span className="inline-block w-1.5 h-1.5 bg-[#854D0E]" />
@@ -212,7 +212,7 @@ export function HeroMockup() {
               </div>
 
               {/* Card 4: Medium Severity */}
-              <div className="bg-white border border-[#E5E5E0] p-3.5 text-left shadow-xs">
+              <div className="bg-white border border-[#E5E5E0] p-3.5 text-left">
                 <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider mb-1">
                   <span className="text-[#854D0E] font-bold flex items-center gap-1">
                     <span className="inline-block w-1.5 h-1.5 bg-[#854D0E]" />

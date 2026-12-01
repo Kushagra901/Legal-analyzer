@@ -8,7 +8,6 @@ Create Date: 2026-10-17 12:00:00.000000
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
@@ -25,11 +24,15 @@ def upgrade() -> None:
     dialect_name = conn.dialect.name
 
     if dialect_name == "postgresql":
-        op.add_column("documents", sa.Column("error_message", sa.Text(), nullable=True))
-        op.add_column("documents", sa.Column("key_terms", postgresql.JSONB(astext_type=sa.Text()), nullable=True))
+        conn.execute(sa.text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS error_message TEXT;"))
+        conn.execute(sa.text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS key_terms JSONB;"))
     else:
-        op.add_column("documents", sa.Column("error_message", sa.Text(), nullable=True))
-        op.add_column("documents", sa.Column("key_terms", sa.JSON(), nullable=True))
+        inspector = sa.inspect(conn)
+        columns = [c["name"] for c in inspector.get_columns("documents")]
+        if "error_message" not in columns:
+            op.add_column("documents", sa.Column("error_message", sa.Text(), nullable=True))
+        if "key_terms" not in columns:
+            op.add_column("documents", sa.Column("key_terms", sa.JSON(), nullable=True))
 
 
 def downgrade() -> None:

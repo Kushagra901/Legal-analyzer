@@ -28,7 +28,7 @@ export function ResultsSection() {
         </div>
 
         {/* Dual-Pane Card */}
-        <div className="bg-white border border-[#E5E5E0] shadow-xs overflow-hidden">
+        <div className="bg-white border border-[#E5E5E0] overflow-hidden">
           {/* Card Chrome Bar */}
           <div className="bg-[#FAF9F5] border-b border-[#E5E5E0] px-4 py-2.5 flex items-center justify-between text-[10px] font-mono text-[#6B7280]">
             <span className="font-semibold text-[#1C1C1C] uppercase tracking-wider">
@@ -133,7 +133,7 @@ export function ResultsSection() {
         </div>
 
         {/* 3-Column Redlines Card */}
-        <div className="bg-white border border-[#E5E5E0] p-6 sm:p-8 shadow-xs">
+        <div className="bg-white border border-[#E5E5E0] p-6 sm:p-8">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8 divide-y md:divide-y-0 md:divide-x divide-[#E5E5E0]">
             {/* Column 1: Original Clause */}
             <div className="space-y-3 pt-4 md:pt-0">

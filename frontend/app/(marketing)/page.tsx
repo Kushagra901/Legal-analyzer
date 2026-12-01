@@ -85,12 +85,12 @@ export default function MarketingPage() {
                 Analyze a contract
               </Button>
             </Link>
-            <Link
-              href="/reports/1"
+            <a
+              href="#sample-memo"
               className="text-xs font-mono font-semibold text-[#0D1B2A] hover:underline underline-offset-4 tracking-wider uppercase inline-flex items-center gap-1.5"
             >
               See a sample memo &rarr;
-            </Link>
+            </a>
           </div>
 
           {/* Large Interactive Split-Pane Product Mockup */}

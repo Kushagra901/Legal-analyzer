@@ -287,15 +287,35 @@ def test_compliance_endpoint_auto_detection_and_internal_token():
     import uuid
 
     from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
 
     from app.api.v1.routers.documents import ensure_test_user_exists
     from app.core.config import settings
-    from app.core.database import SessionLocal
+    from app.core.database import Base, get_db
     from app.main import app
     from app.models.database_models import AuditLog, ComplianceCheck, Document, ExtractedText
 
+    test_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=test_engine)
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    def override_get_db():
+        session = TestingSessionLocal()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    old_db = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_get_db
     client = TestClient(app)
-    db = SessionLocal()
+    db = TestingSessionLocal()
     doc_id = uuid.uuid4()
 
     try:
@@ -361,4 +381,8 @@ This Data Processing Addendum governs personal data processing under GDPR.
         db.query(Document).filter(Document.id == doc_id).delete()
         db.commit()
         db.close()
+        if old_db:
+            app.dependency_overrides[get_db] = old_db
+        else:
+            app.dependency_overrides.pop(get_db, None)
 

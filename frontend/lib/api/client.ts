@@ -80,12 +80,21 @@ export interface DocumentResponse {
 export interface ReportResponse {
   document_id: string;
   filename: string;
+  uploaded_at?: string | null;
+  report_url?: string;
+  format?: string;
   summary: string;
   key_terms?: string[] | unknown;
   safety_score: number;
   risk_level: string;
   clauses: ClauseResponse[];
   citations: CitationResponse[];
+  recommendations?: string[];
+  document_overview?: string | null;
+  parties?: string[] | unknown;
+  key_dates?: Record<string, unknown> | null;
+  missing_sections?: string[] | null;
+  plain_english_summary?: string | null;
   compliance_checks?: Array<{
     rule_set: string;
     violations: string[];
@@ -106,7 +115,9 @@ export interface AuditLogItemResponse {
   id: string;
   document_id?: string;
   action: string;
-  created_at: string;
+  user?: string;
+  timestamp?: string;
+  created_at?: string;
 }
 
 export interface PaginatedAuditLogList {

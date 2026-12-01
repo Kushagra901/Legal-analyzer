@@ -121,6 +121,7 @@ export default function AdminPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="py-2">Log ID</TableHead>
+                  <TableHead className="py-2">Actor</TableHead>
                   <TableHead className="py-2">Action Description</TableHead>
                   <TableHead className="py-2">Document ID</TableHead>
                   <TableHead className="py-2 text-right">Timestamp</TableHead>
@@ -130,6 +131,9 @@ export default function AdminPage() {
                 {logs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="py-3 font-mono">{log.id}</TableCell>
+                    <TableCell className="py-3 text-xs text-[var(--text-muted)]">
+                      {log.user || "system"}
+                    </TableCell>
                     <TableCell className="py-3 font-semibold text-[var(--accent-primary)]">
                       {log.action}
                     </TableCell>
@@ -137,7 +141,7 @@ export default function AdminPage() {
                       {log.document_id || "—"}
                     </TableCell>
                     <TableCell className="py-3 text-right text-[var(--text-muted)] font-mono">
-                      {log.created_at}
+                      {log.timestamp || log.created_at || "—"}
                     </TableCell>
                   </TableRow>
                 ))}

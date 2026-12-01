@@ -12,12 +12,13 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.v1.routers import admin, analytics, auth, documents, reports, system
+from app.api.v1.routers.documents.crud import list_documents, upload_document
 from app.core.config import settings
 from app.core.limiter import limiter, rate_limit_exceeded_handler
 from app.core.logging import setup_logging
 from app.core.request_id import RequestIDMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware
-from app.models.schemas import HealthResponse
+from app.models.schemas import HealthResponse, PaginatedDocumentList, UploadResponse
 from app.services.mcp_server import create_mcp_router
 
 # Validate production secrets on startup/module load
@@ -55,9 +56,15 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestIDMiddleware)
 
 # Configure CORS
+origins = [
+    origin.strip().rstrip("/")
+    for origin in settings.FRONTEND_URL.split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Trace-ID", "X-Internal-Token"],
@@ -67,6 +74,21 @@ app.add_middleware(
 
 # Register API Routers under /api/v1 prefix
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["Authentication"])
+# Direct non-trailing-slash aliases prevent 307 redirects behind TLS proxies
+app.add_api_route(
+    "/api/v1/documents",
+    upload_document,
+    methods=["POST"],
+    response_model=UploadResponse,
+    include_in_schema=False,
+)
+app.add_api_route(
+    "/api/v1/documents",
+    list_documents,
+    methods=["GET"],
+    response_model=PaginatedDocumentList,
+    include_in_schema=False,
+)
 app.include_router(documents.router, prefix="/api/v1/documents", tags=["Documents"])
 app.include_router(reports.router, prefix="/api/v1/reports", tags=["Reports"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["Administration"])

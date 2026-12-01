@@ -32,23 +32,10 @@ def main():
     print(f"Loading env file from: {env_path}")
     env = load_env(env_path)
 
-    db_url = env.get("DATABASE_URL")
+    db_url = env.get("DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not db_url:
-        print("Error: DATABASE_URL not found in .env file.")
+        print("Error: DATABASE_URL not found in .env file or environment.")
         sys.exit(1)
-
-    # Auto-convert IPv6-only hostname to IPv4 pooler in our local agent environment
-    if "db.nnapoohhhibyxlebsxqj.supabase.co" in db_url:
-        print("Detected IPv6-only Supabase hostname. Mapping to IPv4 pooler...")
-        try:
-            # URL format: postgresql://postgres:PASSWORD@db.nnapoohhhibyxlebsxqj.supabase.co:5432/postgres
-            part1 = db_url.split("://")[1]
-            auth_part = part1.split("@")[0]
-            password = auth_part.split(":")[1]
-            db_url = f"postgresql://postgres.nnapoohhhibyxlebsxqj:{password}@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
-            print("Successfully mapped to IPv4 pooler connection string.")
-        except Exception as e:
-            print(f"Warning: Could not parse database URL for pooler mapping: {e}")
 
     migrations_dir = os.path.join(script_dir, "migrations")
     if not os.path.exists(migrations_dir):

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ interface DocumentItem {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -314,7 +316,7 @@ export default function DashboardPage() {
                 title="No Contract Documents Uploaded Yet"
                 description="Upload a contract (PDF, DOCX, TXT) to perform automated OCR, clause identification, and risk scoring."
                 actionLabel="Upload First Contract"
-                onAction={() => (window.location.href = "/documents/upload")}
+                onAction={() => router.push("/documents/upload")}
               />
             </div>
           ) : filteredAndSortedDocuments.length === 0 ? (

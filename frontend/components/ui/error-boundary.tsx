@@ -46,7 +46,9 @@ export class ErrorBoundary extends Component<Props, State> {
 
           {this.state.error && (
             <div className="p-4 mb-6 border border-[var(--border-subtle)] bg-[var(--bg-page)] text-xs font-mono break-words text-[var(--text-main)]">
-              {this.state.error.message || String(this.state.error)}
+              {process.env.NODE_ENV === "production"
+                ? "Please return to the dashboard or reload the page. If this error persists, contact support."
+                : this.state.error.message || "Unexpected rendering failure."}
             </div>
           )}
 

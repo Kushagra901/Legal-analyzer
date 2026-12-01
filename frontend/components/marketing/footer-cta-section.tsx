@@ -29,12 +29,12 @@ export function FooterCtaSection() {
               Analyze a contract
             </Button>
           </Link>
-          <Link
-            href="/reports/1"
+          <a
+            href="#sample-memo"
             className="text-xs font-mono font-semibold text-[#0D1B2A] hover:underline underline-offset-4 uppercase tracking-wider"
           >
             See a sample memo &rarr;
-          </Link>
+          </a>
         </div>
       </section>
 

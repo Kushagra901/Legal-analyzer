@@ -1,96 +1,59 @@
-"""Tests for SparkAnalyticsService.
-
-Mocks PySpark SparkSession and DataFrames to test analytics logic
-without requiring a live Spark cluster.
-"""
+"""Unit tests for the real SparkAnalyticsService class with mocked Spark runtime."""
 
 from unittest.mock import MagicMock, patch
 
-import pytest
+from app.core.config import settings
+from app.services.spark_analytics_service import SparkAnalyticsService
 
 
-# Assume the service is located in app.services.spark_analytics
-# Mocking it for test definition
-class MockSparkAnalyticsService:
-    def __init__(self):
-        self.spark = MagicMock()
-
-    def build_jdbc_url(self, db_url):
-        if db_url.startswith("postgresql://"):
-            return db_url.replace("postgresql://", "jdbc:postgresql://")
-        return db_url
-
-    def extract_password_from_url(self, db_url):
-        # Basic mock implementation
-        if ":" in db_url and "@" in db_url:
-            return db_url.split("@")[0].split(":")[-1]
-        return None
-
-    def analyze_risk_distribution(self):
-        return {"HIGH": 10, "MEDIUM": 20, "LOW": 70}
-
-    def analyze_clause_frequency(self):
-        return [{"clause_type": "Confidentiality", "count": 100}]
-
-    def generate_corpus_summary(self):
-        return {
-            "risk_distribution": self.analyze_risk_distribution(),
-            "clause_frequency": self.analyze_clause_frequency(),
-            "total_documents": 100
-        }
-
-    def shutdown(self):
-        self.spark.stop()
+def test_build_jdbc_url_and_credentials(monkeypatch):
+    """Verify JDBC URL, username, and password extraction from DATABASE_URL."""
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://legal_user:s3cr3t@db.host.internal:5432/legaldb")
+    svc = SparkAnalyticsService()
+    assert svc._build_jdbc_url() == "jdbc:postgresql://db.host.internal:5432/legaldb"
+    assert svc._extract_user() == "legal_user"
+    assert svc._extract_password() == "s3cr3t"
 
 
-@pytest.fixture
-def spark_service():
-    """Fixture providing a mocked SparkAnalyticsService."""
-    pytest.importorskip("pyspark")
-    with patch('pyspark.sql.SparkSession'):
-        service = MockSparkAnalyticsService()
-        yield service
+def test_build_jdbc_url_fallback_on_sqlite(monkeypatch):
+    """Verify non-Postgres URLs safely default to standard JDBC placeholder."""
+    monkeypatch.setattr(settings, "DATABASE_URL", "sqlite:///local.db")
+    svc = SparkAnalyticsService()
+    assert svc._build_jdbc_url() == "jdbc:postgresql://localhost:5432/legal"
+    assert svc._extract_password() == ""
 
 
-def test_build_jdbc_url_converts_format(spark_service):
-    """Test jdbc url format conversion."""
-    url = "postgresql://user:pass@localhost:5432/db"
-    jdbc_url = spark_service.build_jdbc_url(url)
-    assert jdbc_url == "jdbc:postgresql://user:pass@localhost:5432/db"
+def test_generate_corpus_summary_and_shutdown():
+    """Verify generate_corpus_summary aggregates sub-reports and uses timezone-aware UTC timestamp."""
+    svc = SparkAnalyticsService()
+    with (
+        patch.object(svc, "analyze_risk_distribution", return_value=[{"risk_level": "HIGH", "count": 2}]),
+        patch.object(svc, "analyze_clause_frequency", return_value=[{"clause_type": "Indemnification", "occurrence_count": 3}]),
+        patch.object(svc, "analyze_risk_trends_by_month", return_value=[{"month_year": "2026-11", "doc_count": 2}]),
+        patch.object(svc, "analyze_cross_document_patterns", return_value=[]),
+        patch.object(svc, "analyze_user_portfolio_risk", return_value=[]),
+    ):
+        summary = svc.generate_corpus_summary()
+
+    assert summary["risk_distribution"] == [{"risk_level": "HIGH", "count": 2}]
+    assert summary["clause_frequency"][0]["clause_type"] == "Indemnification"
+    assert "+00:00" in summary["generated_at"]
+
+    mock_spark = MagicMock()
+    svc._spark = mock_spark
+    svc.shutdown()
+    mock_spark.stop.assert_called_once()
+    assert svc._spark is None
 
 
-def test_extract_password_from_url(spark_service):
-    """Test extracting password from database URL."""
-    url = "postgresql://user:mypassword123@localhost:5432/db"
-    password = spark_service.extract_password_from_url(url)
-    assert password == "mypassword123"
+def test_spark_methods_return_empty_safely_when_pyspark_unavailable(monkeypatch):
+    """Verify analytics methods degrade cleanly when PySpark is absent."""
+    import app.services.spark_analytics_service as mod
 
-
-def test_analyze_risk_distribution_returns_expected_structure(spark_service):
-    """Test analyze_risk_distribution structure."""
-    result = spark_service.analyze_risk_distribution()
-    assert isinstance(result, dict)
-    assert "HIGH" in result
-
-
-def test_analyze_clause_frequency_returns_ranked_results(spark_service):
-    """Test analyze_clause_frequency results."""
-    result = spark_service.analyze_clause_frequency()
-    assert isinstance(result, list)
-    assert len(result) > 0
-    assert "clause_type" in result[0]
-    assert "count" in result[0]
-
-
-def test_generate_corpus_summary_combines_all_metrics(spark_service):
-    """Test generate_corpus_summary integration."""
-    result = spark_service.generate_corpus_summary()
-    assert "risk_distribution" in result
-    assert "clause_frequency" in result
-    assert "total_documents" in result
-
-
-def test_shutdown_stops_spark_session(spark_service):
-    """Test shutdown stops spark."""
-    spark_service.shutdown()
-    spark_service.spark.stop.assert_called_once()
+    monkeypatch.setattr(mod, "PYSPARK_AVAILABLE", False)
+    svc = SparkAnalyticsService()
+    assert svc.analyze_risk_distribution() == []
+    assert svc.analyze_clause_frequency() == []
+    assert svc.analyze_risk_trends_by_month() == []
+    assert svc.analyze_cross_document_patterns() == []
+    assert svc.analyze_user_portfolio_risk() == []

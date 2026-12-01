@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface FlaggedClauseItem {
+  uid: string;
   clause_id?: string;
   document_id: string;
   document_filename: string;
@@ -25,9 +26,10 @@ export default function ReviewQueuePage() {
   const [items, setItems] = useState<FlaggedClauseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterSeverity, setFilterSeverity] = useState<string>("ALL");
-  const [userNotes, setUserNotes] = useState<Record<number, string>>({});
+  const [userNotes, setUserNotes] = useState<Record<string, string>>({});
   const [notification, setNotification] = useState<string | null>(null);
-  const [submittingIndex, setSubmittingIndex] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [submittingUid, setSubmittingUid] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadReviewQueue() {
@@ -36,7 +38,6 @@ export default function ReviewQueuePage() {
         const docs = response.items || (Array.isArray(response) ? response : []);
         const queue: FlaggedClauseItem[] = [];
 
-        // Fetch detail and reviews for each document to populate review queue
         for (const doc of docs) {
           try {
             const [detail, reviews] = await Promise.all([
@@ -50,22 +51,27 @@ export default function ReviewQueuePage() {
             }
 
             const clauses = detail.analysis?.clauses || [];
-            for (const c of clauses) {
+            clauses.forEach((c, cIdx) => {
               const rev = c.id ? reviewsMap[c.id] : undefined;
               const statusVal = (rev?.decision as "pending" | "approved" | "redline_flagged") || "pending";
+              const uid = c.id ? `${doc.document_id}:${c.id}` : `${doc.document_id}:idx-${cIdx}`;
 
               queue.push({
+                uid,
                 clause_id: c.id,
                 document_id: doc.document_id,
                 document_filename: doc.filename,
                 type: c.type,
                 text: c.text,
-                risk_level: (c.severity?.toLowerCase() || c.risk_level?.toLowerCase() || "low") as "low" | "medium" | "high",
+                risk_level: (c.severity?.toLowerCase() || c.risk_level?.toLowerCase() || "low") as
+                  | "low"
+                  | "medium"
+                  | "high",
                 explanation: c.explanation,
                 status: statusVal,
                 note: rev?.note || "",
               });
-            }
+            });
           } catch (e) {
             console.error(`Failed to fetch detail/reviews for ${doc.document_id}:`, e);
           }
@@ -73,6 +79,7 @@ export default function ReviewQueuePage() {
         setItems(queue);
       } catch (err) {
         console.error("Failed to load review queue:", err);
+        setActionError("Unable to load clause review queue. Refresh the page or verify backend connectivity.");
       } finally {
         setLoading(false);
       }
@@ -80,15 +87,16 @@ export default function ReviewQueuePage() {
     loadReviewQueue();
   }, []);
 
-  const handleAction = async (index: number, newStatus: "approved" | "redline_flagged") => {
-    const item = items[index];
-    if (!item.clause_id) {
-      console.error("Missing clause_id for review item");
+  const handleAction = async (uid: string, newStatus: "approved" | "redline_flagged") => {
+    const item = items.find((entry) => entry.uid === uid);
+    if (!item || !item.clause_id) {
+      setActionError("Clause identifier missing; refresh the queue and try again.");
       return;
     }
 
-    setSubmittingIndex(index);
-    const noteToSubmit = userNotes[index] !== undefined ? userNotes[index] : item.note || "";
+    setSubmittingUid(uid);
+    setActionError(null);
+    const noteToSubmit = userNotes[uid] !== undefined ? userNotes[uid] : item.note || "";
 
     try {
       await apiClient.createOrUpdateClauseReview(item.document_id, item.clause_id, {
@@ -97,24 +105,28 @@ export default function ReviewQueuePage() {
       });
 
       setItems((prev) =>
-        prev.map((it, idx) =>
-          idx === index
+        prev.map((it) =>
+          it.uid === uid
             ? { ...it, status: newStatus, note: noteToSubmit }
             : it
         )
       );
 
       const actionText = newStatus === "approved" ? "approved" : "flagged for redlining";
-      setNotification(`Clause "${item.type}" in ${item.document_filename} was successfully ${actionText}.`);
+      setNotification(`Clause "${item.type}" in ${item.document_filename} was ${actionText}.`);
 
       setTimeout(() => {
         setNotification(null);
       }, 5000);
     } catch (err: unknown) {
       console.error("Failed to persist review action:", err);
-      alert(err instanceof Error ? err.message : "Failed to persist clause review decision.");
+      setActionError(
+        err instanceof Error
+          ? `${err.message} Verify your session and retry.`
+          : "Failed to persist clause review decision. Retry the action."
+      );
     } finally {
-      setSubmittingIndex(null);
+      setSubmittingUid(null);
     }
   };
 
@@ -151,6 +163,19 @@ export default function ReviewQueuePage() {
           </span>
         </div>
       </div>
+
+      {/* Inline Error Banner */}
+      {actionError && (
+        <div className="p-4 border border-[var(--risk-high)] bg-[var(--risk-high-bg)] text-[var(--risk-high)] text-xs font-semibold flex items-center justify-between">
+          <span>{actionError}</span>
+          <button
+            onClick={() => setActionError(null)}
+            className="font-bold underline cursor-pointer text-xs ml-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Action Notification Confirmation Banner */}
       {notification && (
@@ -221,8 +246,8 @@ export default function ReviewQueuePage() {
         />
       ) : (
         <div className="space-y-4">
-          {filteredItems.map((item, idx) => (
-            <Card key={idx} className={item.status === "approved" ? "opacity-60 bg-[var(--bg-page)]" : ""}>
+          {filteredItems.map((item) => (
+            <Card key={item.uid} className={item.status === "approved" ? "opacity-60 bg-[var(--bg-page)]" : ""}>
               <CardHeader className="py-3 px-4 flex flex-row items-center justify-between">
                 <div className="flex items-center space-x-3">
                   <Badge variant={item.risk_level}>{item.risk_level} RISK</Badge>
@@ -266,9 +291,9 @@ export default function ReviewQueuePage() {
                   <input
                     type="text"
                     placeholder="Add optional attorney review note..."
-                    value={userNotes[idx] !== undefined ? userNotes[idx] : item.note || ""}
+                    value={userNotes[item.uid] !== undefined ? userNotes[item.uid] : item.note || ""}
                     onChange={(e) =>
-                      setUserNotes({ ...userNotes, [idx]: e.target.value })
+                      setUserNotes({ ...userNotes, [item.uid]: e.target.value })
                     }
                     className="text-xs border border-[var(--border-subtle)] px-3 py-1.5 flex-1 bg-white focus:outline-none focus:border-[var(--accent-primary)]"
                   />
@@ -276,18 +301,18 @@ export default function ReviewQueuePage() {
                     <Button
                       variant="secondary"
                       className="text-[10px] py-1"
-                      disabled={submittingIndex === idx}
-                      onClick={() => handleAction(idx, "approved")}
+                      disabled={submittingUid === item.uid}
+                      onClick={() => handleAction(item.uid, "approved")}
                     >
-                      {submittingIndex === idx ? "Saving..." : "Approve Term"}
+                      {submittingUid === item.uid ? "Saving..." : "Approve Term"}
                     </Button>
                     <Button
                       variant="outline"
                       className="text-[10px] py-1 border-[var(--risk-high)] text-[var(--risk-high)] hover:bg-[var(--risk-high-bg)]"
-                      disabled={submittingIndex === idx}
-                      onClick={() => handleAction(idx, "redline_flagged")}
+                      disabled={submittingUid === item.uid}
+                      onClick={() => handleAction(item.uid, "redline_flagged")}
                     >
-                      {submittingIndex === idx ? "Saving..." : "Flag for Redline"}
+                      {submittingUid === item.uid ? "Saving..." : "Flag for Redline"}
                     </Button>
                   </div>
                 </div>

@@ -47,16 +47,25 @@ def get_audit_logs(
         .limit(limit)
         .all()
     )
-    results = []
 
+    doc_ids = [log.document_id for log in logs if log.document_id]
+    doc_map = {}
+    user_map = {}
+    if doc_ids:
+        docs = db.query(Document).filter(Document.id.in_(doc_ids)).all()
+        doc_map = {d.id: d for d in docs}
+        user_ids = [d.user_id for d in docs if d.user_id]
+        if user_ids:
+            users = db.query(User).filter(User.id.in_(user_ids)).all()
+            user_map = {u.id: u.email for u in users}
+
+    results = []
     for log in logs:
         user_email = "system"
-        if log.document_id:
-            doc = db.query(Document).filter(Document.id == log.document_id).first()
-            if doc:
-                user_record = db.query(User).filter(User.id == doc.user_id).first()
-                if user_record:
-                    user_email = user_record.email
+        if log.document_id and log.document_id in doc_map:
+            doc = doc_map[log.document_id]
+            if doc.user_id in user_map:
+                user_email = user_map[doc.user_id]
 
         results.append(AuditLogItemResponse(
             id=str(log.id),
