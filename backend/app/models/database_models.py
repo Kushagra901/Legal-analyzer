@@ -136,6 +136,7 @@ class Document(Base):
     id = Column(GUID, primary_key=True, default=uuid.uuid4)
     user_id = Column(GUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     filename: str = Column(String(255), nullable=False)
+    storage_path: str = Column(Text, nullable=True)
     status: str = Column(String(50), nullable=False, default="pending")
     uploaded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(

@@ -117,7 +117,7 @@ export function HowItWorksSection() {
       {/* ------------------------------------------------------------- */}
       {/* PART 2: Clause audit & risk scoring (2-column layout + table)  */}
       {/* ------------------------------------------------------------- */}
-      <div className="bg-white border border-[#E5E5E0] p-6 sm:p-10 shadow-xs">
+      <div className="bg-white border border-[#E5E5E0] p-6 sm:p-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Column: Heading & Description */}
           <div className="lg:col-span-5 space-y-3">

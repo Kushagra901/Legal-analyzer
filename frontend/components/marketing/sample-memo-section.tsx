@@ -46,7 +46,7 @@ const MEMO_PROVISIONS = [
 
 export function SampleMemoSection() {
   return (
-    <section className="w-full max-w-5xl mx-auto py-16 sm:py-24 border-t border-[#E5E5E0] space-y-12">
+    <section id="sample-memo" className="w-full max-w-5xl mx-auto py-16 sm:py-24 border-t border-[#E5E5E0] space-y-12">
       {/* Section Header */}
       <div className="text-center space-y-3">
         <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#6B7280] block">
@@ -60,8 +60,8 @@ export function SampleMemoSection() {
         </p>
       </div>
 
-      {/* Floating Formal Memorandum Document Sheet */}
-      <div className="max-w-3xl mx-auto bg-white border border-[#E5E5E0] p-8 sm:p-12 md:p-14 shadow-[0_4px_24px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.03)] text-left space-y-8 font-serif">
+      {/* Formal Memorandum Document Sheet (Flat 1px Hairline Border) */}
+      <div className="max-w-3xl mx-auto bg-white border border-[#E5E5E0] p-8 sm:p-12 md:p-14 text-left space-y-8 font-serif">
         {/* Top Header Tag */}
         <div className="flex justify-between items-center text-[9px] font-mono uppercase tracking-widest text-[#9CA3AF] border-b border-[#F0F2F5] pb-3">
           <span className="font-semibold text-[#6B7280]">CONFIDENTIAL ATTORNEY WORK PRODUCT</span>
@@ -201,7 +201,7 @@ export function SampleMemoSection() {
       {/* Action Link under Memo */}
       <div className="text-center pt-2">
         <Link
-          href="/reports/1"
+          href="/signup"
           className="text-xs font-mono font-semibold text-[#0D1B2A] hover:underline underline-offset-4 uppercase tracking-wider inline-flex items-center gap-1.5"
         >
           Download sample memo &rarr;

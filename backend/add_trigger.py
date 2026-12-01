@@ -25,16 +25,10 @@ def main():
     env_path = os.path.join(script_dir, ".env")
     env = load_env(env_path)
 
-    db_url = env.get("DATABASE_URL")
+    db_url = env.get("DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not db_url:
         print("Error: DATABASE_URL not found.")
         return
-
-    if "db.nnapoohhhibyxlebsxqj.supabase.co" in db_url:
-        part1 = db_url.split("://")[1]
-        auth_part = part1.split("@")[0]
-        password = auth_part.split(":")[1]
-        db_url = f"postgresql://postgres.nnapoohhhibyxlebsxqj:{password}@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
 
     sql = """
     CREATE OR REPLACE FUNCTION public.handle_new_user()

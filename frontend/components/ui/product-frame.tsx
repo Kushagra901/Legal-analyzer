@@ -28,29 +28,28 @@ export function ProductFrame() {
         initial={{ opacity: 0, y: 24 }}
         animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 24 }}
         transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className="rounded-xl overflow-hidden border border-[#D5D7DC] bg-white shadow-2xl"
+        className="rounded-none overflow-hidden border border-[#D5D7DC] bg-white"
       >
-        {/* Top Bar: 40px height, light gray, 3 colored dots, centered fake URL */}
+        {/* Top Bar: 40px height, light gray, 3 flat window controls, centered URL */}
         <div className="h-[40px] bg-[#ECEFF2] border-b border-[#D8DBDF] px-4 flex items-center justify-between select-none">
-          {/* 3 small dots (Red, Yellow, Green) on the left */}
           <div className="flex items-center gap-2 w-24">
             <span
-              className="w-3 h-3 rounded-full bg-[#FF5F56] border border-[#E0443E] shadow-xs"
+              className="w-2.5 h-2.5 bg-[#FF5F56] border border-[#E0443E]"
               title="Close"
             />
             <span
-              className="w-3 h-3 rounded-full bg-[#FFBD2E] border border-[#DEA123] shadow-xs"
+              className="w-2.5 h-2.5 bg-[#FFBD2E] border border-[#DEA123]"
               title="Minimize"
             />
             <span
-              className="w-3 h-3 rounded-full bg-[#27C93F] border border-[#1AAB29] shadow-xs"
+              className="w-2.5 h-2.5 bg-[#27C93F] border border-[#1AAB29]"
               title="Maximize"
             />
           </div>
 
           {/* Centered fake URL bar */}
           <div className="flex-1 flex justify-center max-w-[420px] mx-auto px-2">
-            <div className="h-[26px] w-full max-w-[320px] bg-white/95 border border-[#D0D4DA] rounded-md px-2.5 flex items-center justify-center gap-1.5 shadow-xs">
+            <div className="h-[26px] w-full max-w-[320px] bg-white border border-[#D0D4DA] rounded-none px-2.5 flex items-center justify-center gap-1.5">
               <Lock className="w-3 h-3 text-[#6B7280] shrink-0" />
               <span className="text-[11px] font-mono text-[#374151] truncate tracking-tight">
                 app.legalanalyzer.com/documents/1
@@ -60,7 +59,7 @@ export function ProductFrame() {
 
           {/* Right window utility tag */}
           <div className="flex items-center justify-end gap-1.5 w-24">
-            <span className="w-2 h-2 rounded-full bg-[var(--risk-low)] animate-pulse" />
+            <span className="w-2 h-2 bg-[var(--risk-low)]" />
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold hidden sm:inline">
               LIVE PREVIEW
             </span>
@@ -168,14 +167,14 @@ export function ProductFrame() {
                   initial={{ opacity: 0, x: 20 }}
                   animate={isInView ? { opacity: 1, x: 0 } : { opacity: 0, x: 20 }}
                   transition={{ duration: 0.5, delay: 0.4 }}
-                  className="bg-white border border-[#FCA5A5] p-4 shadow-xs"
+                  className="bg-white border border-[#FCA5A5] p-4"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="font-serif font-bold text-sm text-[var(--accent-primary)]">
                       Confidentiality Obligation
                     </span>
                     <span className="shrink-0 inline-flex items-center gap-1 bg-[#FEF2F2] text-[#991B1B] border border-[#EF4444] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]" />
+                      <span className="w-1.5 h-1.5 bg-[#DC2626]" />
                       High Risk
                     </span>
                   </div>
@@ -201,7 +200,7 @@ export function ProductFrame() {
                   initial={{ opacity: 0, x: 20 }}
                   animate={isInView ? { opacity: 1, x: 0 } : { opacity: 0, x: 20 }}
                   transition={{ duration: 0.5, delay: 0.6 }}
-                  className="bg-white border border-[#E5E5E0] p-4 shadow-xs"
+                  className="bg-white border border-[#E5E5E0] p-4"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="font-serif font-bold text-sm text-[var(--accent-primary)]">
@@ -229,7 +228,7 @@ export function ProductFrame() {
                   initial={{ opacity: 0, x: 20 }}
                   animate={isInView ? { opacity: 1, x: 0 } : { opacity: 0, x: 20 }}
                   transition={{ duration: 0.5, delay: 0.8 }}
-                  className="bg-white border border-[#E5E5E0] p-4 shadow-xs"
+                  className="bg-white border border-[#E5E5E0] p-4"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="font-serif font-bold text-sm text-[var(--accent-primary)]">

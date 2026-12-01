@@ -69,6 +69,7 @@ export default function DocumentDetailPage({
   const [error, setError] = useState<string | null>(null);
   const [selectedClauseText, setSelectedClauseText] = useState<string | null>(null);
   const [escalated, setEscalated] = useState(false);
+  const [escalateError, setEscalateError] = useState<string | null>(null);
 
   // Deletion state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -140,6 +141,7 @@ export default function DocumentDetailPage({
   }, [docId]);
 
   const handleEscalate = async () => {
+    setEscalateError(null);
     try {
       const res = await apiClient.escalateDocument(docId);
       if (res) {
@@ -148,7 +150,11 @@ export default function DocumentDetailPage({
       }
     } catch (e: unknown) {
       console.error("Failed to escalate document:", e);
-      alert(e instanceof Error ? e.message : "Failed to escalate document for human review.");
+      setEscalateError(
+        e instanceof Error
+          ? `${e.message} Retry or contact your workspace administrator.`
+          : "Failed to escalate document for human review. Please retry."
+      );
     }
   };
 
@@ -336,6 +342,19 @@ export default function DocumentDetailPage({
           </Button>
         </div>
       </div>
+
+      {/* Escalation Error Banner */}
+      {escalateError && (
+        <div className="p-4 bg-[var(--risk-high-bg)] border border-[var(--risk-high)] text-[var(--risk-high)] text-xs flex items-center justify-between">
+          <span>{escalateError}</span>
+          <button
+            onClick={() => setEscalateError(null)}
+            className="font-bold underline cursor-pointer text-xs ml-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Failure Alert Banner */}
       {document.status === "failed" && (
@@ -572,7 +591,7 @@ export default function DocumentDetailPage({
                       </p>
                       {item.violations.length === 0 ? (
                         <p className="text-xs text-[var(--risk-low)] font-semibold">
-                          ✓ Fully compliant with standard terms.
+                          COMPLIANT: Aligns with standard review criteria.
                         </p>
                       ) : (
                         item.violations.map((v, vIdx) => (
@@ -580,7 +599,7 @@ export default function DocumentDetailPage({
                             key={vIdx}
                             className="p-2 text-xs bg-[var(--risk-high-bg)] border border-[var(--risk-high)] text-[var(--risk-high)]"
                           >
-                            ⚠ {v}
+                            VIOLATION: {v}
                           </div>
                         ))
                       )}

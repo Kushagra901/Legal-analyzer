@@ -72,8 +72,9 @@ def get_user_metrics(db: Session = Depends(get_db), current_user: Any = Depends(
 @router.post("/etl/{document_id}", response_model=ETLResponse)
 def trigger_etl(document_id: UUID, db: Session = Depends(get_db), current_user: Any = Depends(get_current_user)):
     """Trigger ETL for a specific document. Admin only."""
-    if not getattr(current_user, "is_superuser", False):
-         raise HTTPException(status_code=403, detail="Admin access required")
+    is_admin = getattr(current_user, "role", "") == "admin" or getattr(current_user, "is_superuser", False)
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
 
     service = AnalyticsETLService(db)
     result = service.run_full_etl(document_id)
@@ -82,8 +83,9 @@ def trigger_etl(document_id: UUID, db: Session = Depends(get_db), current_user: 
 @router.post("/backfill", response_model=ETLResponse)
 def trigger_backfill(db: Session = Depends(get_db), current_user: Any = Depends(get_current_user)):
     """Trigger full backfill. Admin only."""
-    if not getattr(current_user, "is_superuser", False):
-         raise HTTPException(status_code=403, detail="Admin access required")
+    is_admin = getattr(current_user, "role", "") == "admin" or getattr(current_user, "is_superuser", False)
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
 
     service = AnalyticsETLService(db)
     result = service.backfill_all_documents()

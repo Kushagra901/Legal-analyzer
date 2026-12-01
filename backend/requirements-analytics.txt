@@ -1,0 +1,6 @@
+# Optional Enterprise Analytics & Lakehouse Connectors
+# Install separately only for Spark/Kafka/SQL-Server batch worker environments:
+#   pip install -r requirements-analytics.txt
+pyspark>=3.5.0,<4.0.0
+confluent-kafka>=2.3.0,<3.0.0
+pyodbc>=5.1.0,<6.0.0

@@ -1,0 +1,17 @@
+# Exclude secrets, virtual environments, caches, tests, and local datasets from Docker image
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.db
+data/
+tests/
+*.json

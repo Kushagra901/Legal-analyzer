@@ -2,34 +2,11 @@
 
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
-import { apiClient } from "@/lib/api";
+import { apiClient, ReportResponse } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
-
-interface ReportDetail {
-  document_id: string;
-  filename: string;
-  summary: string;
-  safety_score: number;
-  risk_level: string;
-  clauses?: Array<{
-    type: string;
-    text: string;
-    risk_level?: string;
-    explanation?: string;
-  }>;
-  citations?: Array<{
-    source: string;
-    citation: string;
-  }>;
-  recommendations?: string[];
-  compliance_checks?: Array<{
-    rule_set: string;
-    violations: string[];
-  }>;
-  generated_at?: string;
-}
 
 export default function ReportPage({
   params,
@@ -39,7 +16,7 @@ export default function ReportPage({
   const resolvedParams = use(params);
   const docId = resolvedParams.id;
 
-  const [report, setReport] = useState<ReportDetail | null>(null);
+  const [report, setReport] = useState<ReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,8 +42,38 @@ export default function ReportPage({
 
   if (loading) {
     return (
-      <div className="p-12 text-center text-xs text-[var(--text-muted)] animate-pulse">
-        Generating print-ready memo report...
+      <div className="space-y-6 max-w-5xl mx-auto">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-9 w-44" />
+        </div>
+        <div className="bg-white p-8 md:p-12 border border-[var(--border-subtle)] space-y-8">
+          <div className="border-b border-[var(--border-subtle)] pb-6 space-y-4">
+            <div className="flex justify-between items-start">
+              <div className="space-y-2">
+                <Skeleton className="h-8 w-72" />
+                <Skeleton className="h-3 w-56" />
+              </div>
+              <Skeleton className="h-6 w-36" />
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-[var(--border-subtle)]">
+              {[1, 2, 3, 4].map((idx) => (
+                <div key={idx} className="space-y-1.5">
+                  <Skeleton className="h-3 w-16" />
+                  <Skeleton className="h-4 w-28" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-5 w-60" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -75,7 +82,7 @@ export default function ReportPage({
     return (
       <div className="p-8 max-w-xl mx-auto space-y-4">
         <div className="p-4 bg-[var(--risk-high-bg)] border border-[var(--risk-high)] text-[var(--risk-high)] text-xs">
-          {error || "Report not found."}
+          {error || "Report not found. Return to the dashboard and select an analyzed document."}
         </div>
         <Link href="/dashboard">
           <Button variant="secondary">Back to Dashboard</Button>
@@ -92,13 +99,16 @@ export default function ReportPage({
   const riskLevel = (report.risk_level?.toLowerCase() || "neutral") as "low" | "medium" | "high" | "neutral";
   const clauses = report.clauses || [];
   const citations = report.citations || [];
+  const recommendations = report.recommendations || [];
+  const missingSections = report.missing_sections || [];
+  const parties = Array.isArray(report.parties) ? report.parties : [];
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Top Action Header - Hidden when printing */}
       <div className="no-print flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
         <Link href={`/documents/${docId}`}>
-          <Button variant="secondary">← Back to Split-Pane</Button>
+          <Button variant="secondary">&larr; Back to Split-Pane</Button>
         </Link>
         <Button variant="primary" onClick={handlePrint}>
           Print / Save PDF Memo
@@ -115,7 +125,7 @@ export default function ReportPage({
                 LEGAL AUDIT MEMORANDUM
               </h1>
               <p className="text-xs uppercase tracking-widest text-[var(--text-muted)] font-bold mt-1">
-                FIRST-PASS CONTRACT REVIEW & RISK ASSESSMENT
+                FIRST-PASS CONTRACT REVIEW &amp; RISK ASSESSMENT
               </p>
             </div>
             <div className="text-right">
@@ -145,22 +155,28 @@ export default function ReportPage({
           </div>
         </div>
 
-        {/* Executive Summary */}
+        {/* Executive Summary & Parties */}
         <section className="space-y-3">
           <h2 className="font-serif text-lg font-bold text-[var(--accent-primary)] border-b border-[var(--border-subtle)] pb-1">
             1. Executive Summary
           </h2>
           <p className="text-xs leading-relaxed text-[var(--text-main)] bg-[var(--bg-page)] p-4 border border-[var(--border-subtle)]">
             {typeof report.summary === "object" && report.summary !== null
-              ? ((report.summary as Record<string, string>).risk_posture || "No executive summary available for this contract.")
-              : (report.summary || "No executive summary available for this contract.")}
+              ? (String((report.summary as Record<string, unknown>).risk_posture || "No executive summary available for this contract."))
+              : (report.summary || report.document_overview || "No executive summary available for this contract.")}
           </p>
+          {parties.length > 0 && (
+            <div className="text-xs text-[var(--text-muted)]">
+              <span className="font-semibold text-[var(--text-main)]">Identified Parties: </span>
+              {parties.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(", ")}
+            </div>
+          )}
         </section>
 
         {/* Categorized Risk Matrix Table */}
         <section className="space-y-3">
           <h2 className="font-serif text-lg font-bold text-[var(--accent-primary)] border-b border-[var(--border-subtle)] pb-1">
-            2. Categorized Clause & Risk Matrix
+            2. Categorized Clause &amp; Risk Matrix
           </h2>
           {clauses.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">No clauses identified.</p>
@@ -170,19 +186,20 @@ export default function ReportPage({
                 <TableRow>
                   <TableHead className="w-1/4">Clause Category</TableHead>
                   <TableHead className="w-1/6">Severity</TableHead>
-                  <TableHead>Clause Content & Rationale</TableHead>
+                  <TableHead>Clause Content &amp; Rationale</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {clauses.map((c, idx) => {
-                  const level = (c.risk_level?.toLowerCase() || "low") as "low" | "medium" | "high" | "neutral";
+                  const rawSev = c.severity || c.risk_level || "LOW";
+                  const level = (rawSev.toLowerCase() || "low") as "low" | "medium" | "high" | "neutral";
                   return (
                     <TableRow key={idx}>
                       <TableCell className="font-serif font-bold text-xs">
                         {c.type}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={level}>{c.risk_level || "LOW"}</Badge>
+                        <Badge variant={level}>{rawSev}</Badge>
                       </TableCell>
                       <TableCell className="space-y-1">
                         <p className="font-mono text-xs text-[var(--text-main)] bg-[var(--bg-page)] p-2 border border-[var(--border-subtle)]">
@@ -202,17 +219,31 @@ export default function ReportPage({
           )}
         </section>
 
+        {/* Missing Sections */}
+        {missingSections.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="font-serif text-lg font-bold text-[var(--accent-primary)] border-b border-[var(--border-subtle)] pb-1">
+              3. Missing or Unclear Provisions
+            </h2>
+            <ul className="list-disc list-inside space-y-1 text-xs text-[var(--text-main)]">
+              {missingSections.map((section, idx) => (
+                <li key={idx}>{section}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Legal Precedents & Citations */}
         {citations.length > 0 && (
           <section className="space-y-3">
             <h2 className="font-serif text-lg font-bold text-[var(--accent-primary)] border-b border-[var(--border-subtle)] pb-1">
-              3. Statutory Precedents & Legal Authorities
+              {missingSections.length > 0 ? "4." : "3."} Statutory Precedents &amp; Legal Authorities
             </h2>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-1/3">Authority / Source</TableHead>
-                  <TableHead>Statutory Citation & Relevance</TableHead>
+                  <TableHead>Statutory Citation &amp; Relevance</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -228,6 +259,20 @@ export default function ReportPage({
                 ))}
               </TableBody>
             </Table>
+          </section>
+        )}
+
+        {/* Recommended Next Actions */}
+        {recommendations.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="font-serif text-lg font-bold text-[var(--accent-primary)] border-b border-[var(--border-subtle)] pb-1">
+              Recommended Next Review Actions
+            </h2>
+            <ul className="list-disc list-inside space-y-1 text-xs text-[var(--text-main)]">
+              {recommendations.map((rec, idx) => (
+                <li key={idx}>{rec}</li>
+              ))}
+            </ul>
           </section>
         )}
 

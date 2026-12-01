@@ -53,7 +53,7 @@ class EmbeddingService:
         self.api_key = api_key if api_key is not None else settings.GEMINI_API_KEY
         self.embedding_dim = 768
         self.primary_model = "models/gemini-embedding-001"
-        self.fallback_model = "models/gemini-embedding-2"
+        self.fallback_model = "models/gemini-embedding-001"
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
         self.batch_size = (
             batch_size if batch_size is not None else getattr(settings, "EMBEDDING_BATCH_SIZE", 5)
@@ -223,7 +223,11 @@ class EmbeddingService:
             httpx.HTTPStatusError: On 4xx/5xx responses (triggering tenacity retry on 429/5xx).
             httpx.RequestError: On network connection errors.
         """
-        url = f"{self.base_url}/{self.primary_model}:batchEmbedContents?key={self.api_key}"
+        url = f"{self.base_url}/{self.primary_model}:batchEmbedContents"
+        headers = {
+            "x-goog-api-key": self.api_key or "",
+            "Content-Type": "application/json",
+        }
         requests_payload = [
             {
                 "model": self.primary_model,
@@ -235,7 +239,7 @@ class EmbeddingService:
         payload = {"requests": requests_payload}
 
         with httpx.Client(timeout=30.0) as client:
-            response = client.post(url, json=payload)
+            response = client.post(url, json=payload, headers=headers)
             response.raise_for_status()
             data = response.json()
             raw_embeddings = data.get("embeddings", [])

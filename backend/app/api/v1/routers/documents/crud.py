@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import (
     APIRouter,
@@ -23,14 +24,17 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.auth import get_accessible_document, get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.limiter import is_internal_service_request, limiter
 from app.models import (
     AuditLog,
     AutomationRun,
+    ChatMessage,
     Clause,
     ClauseReview,
     ComplianceCheck,
+    DeepExtraction,
     Document,
     DocumentChunk,
     ExtractedText,
@@ -261,6 +265,7 @@ async def upload_document(
         # 5. Save to Database
         db_doc = Document(
             filename=filename,
+            storage_path=storage_path,
             user_id=current_user.id,
             status="processing"
         )
@@ -313,8 +318,11 @@ async def upload_document(
         celery_dispatched = False
         import socket
         try:
-            # Fast check if Redis port is listening to prevent kombu retry timeouts
-            sock = socket.create_connection(("localhost", 6379), timeout=0.1)
+            # Parse configured broker host/port instead of assuming localhost
+            parsed_broker = urlparse(settings.CELERY_BROKER_URL or "redis://localhost:6379/0")
+            broker_host = parsed_broker.hostname or "localhost"
+            broker_port = parsed_broker.port or (6380 if parsed_broker.scheme == "rediss" else 6379)
+            sock = socket.create_connection((broker_host, broker_port), timeout=0.2)
             sock.close()
             from app.workers.tasks import analyze_document_task
             analyze_document_task.delay(doc_id_str, active_trace)
@@ -549,6 +557,7 @@ def delete_document(
     doc = get_accessible_document(db, document_id, current_user)
     filename = doc.filename
     doc_id = doc.id
+    doc_storage_path = getattr(doc, "storage_path", None)
 
     try:
         # 1. Clean up child records referencing clauses first (ClauseReview, RiskFlag)
@@ -563,6 +572,9 @@ def delete_document(
         db.query(Clause).filter(Clause.document_id == doc_id).delete(synchronize_session=False)
 
         # 3. Clean up other records referencing document_id
+        db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id).delete(synchronize_session=False)
+        db.query(ChatMessage).filter(ChatMessage.document_id == doc_id).delete(synchronize_session=False)
+        db.query(DeepExtraction).filter(DeepExtraction.document_id == doc_id).delete(synchronize_session=False)
         db.query(ExtractedText).filter(ExtractedText.document_id == doc_id).delete(synchronize_session=False)
         db.query(ComplianceCheck).filter(ComplianceCheck.document_id == doc_id).delete(synchronize_session=False)
         db.query(LegalReference).filter(LegalReference.document_id == doc_id).delete(synchronize_session=False)
@@ -580,6 +592,16 @@ def delete_document(
         )
         db.add(delete_log)
         db.commit()
+
+        # 6. Purge source document and exported reports from private object storage
+        try:
+            storage_service = StorageService()
+            if doc_storage_path:
+                storage_service.delete_file(doc_storage_path)
+            storage_service.delete_file(f"reports/{doc_id}/review_memorandum.pdf")
+            storage_service.delete_file(f"reports/{doc_id}/review_memorandum.docx")
+        except Exception as storage_del_err:
+            logger.warning("Non-fatal storage cleanup error for %s: %s", document_id, storage_del_err)
     except Exception as e:
         db.rollback()
         logger.exception("Error deleting document %s: %s", document_id, e)

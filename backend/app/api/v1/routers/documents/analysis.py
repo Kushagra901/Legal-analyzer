@@ -643,7 +643,10 @@ def run_report(
             file_path=storage_path,
             content_type=content_type
         )
-        report_url = storage_service.get_public_url(storage_path)
+        report_url = (
+            storage_service.get_signed_url(storage_path)
+            or f"/api/v1/reports/{doc.id}/download?format={ext}"
+        )
     except Exception as e:
         logger.warning("Storage upload failed or in mock mode: %s", e)
         report_url = f"/api/v1/reports/{doc.id}/download?format={ext}"
