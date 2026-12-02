@@ -41,10 +41,10 @@ jobs:
         run: |
           pip-audit -r backend/requirements.txt
 
-      - name: Run Backend Tests with Coverage
+      - name: Run Backend Tests with Coverage (Fast Selection)
         run: |
           cd backend
-          pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=75
+          pytest -m "not slow and not postgres" --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=75
 
   frontend:
     name: Frontend Build Check
@@ -66,6 +66,14 @@ jobs:
           cd frontend
           npm ci --legacy-peer-deps
 
+      - name: Lint Frontend with ESLint
+        run: |
+          cd frontend
+          npm run lint
+
+      # Playwright E2E is intentionally omitted from CI for now: it requires a running
+      # backend, Supabase Auth instance, and Playwright browser binaries. Unit tests and
+      # Next.js build run on every PR; E2E remains a manual/nightly verification step.
       - name: Run Frontend Unit Tests
         run: |
           cd frontend

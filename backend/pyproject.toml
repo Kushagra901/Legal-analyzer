@@ -25,5 +25,9 @@ line-ending = "auto"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+markers = [
+    "slow: slow integration or pipeline tests skipped in fast CI selection",
+    "postgres: tests requiring PostgreSQL-specific SQL or pgvector",
+]
 
 
