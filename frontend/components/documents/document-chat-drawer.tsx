@@ -27,6 +27,7 @@ export function DocumentChatDrawer({
   const [messages, setMessages] = useState<ChatHistoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [sending, setSending] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -41,10 +42,15 @@ export function DocumentChatDrawer({
     const fetchHistory = async () => {
       try {
         setLoading(true);
+        setError(null);
         const history = await apiClient.getDocumentChatHistory(documentId);
         setMessages(history);
-      } catch (err) {
-        console.error("Failed to load chat history:", err);
+      } catch (err: unknown) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load chat history. Refresh the page or verify backend connectivity."
+        );
       } finally {
         setLoading(false);
       }
@@ -70,6 +76,7 @@ export function DocumentChatDrawer({
     };
 
     setMessages((prev) => [...prev, userMessage]);
+    setError(null);
     setInput("");
     setSending(true);
 
@@ -92,8 +99,12 @@ export function DocumentChatDrawer({
           onSelectSnippet(firstSnippet);
         }
       }
-    } catch (err) {
-      console.error("Failed to send message:", err);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send message. Verify backend connectivity and try again."
+      );
     } finally {
       setSending(false);
     }
@@ -187,7 +198,7 @@ export function DocumentChatDrawer({
                                 : "bg-[var(--bg-page)] text-[var(--accent-primary)] border-[var(--border-subtle)] hover:bg-[var(--border-subtle)]"
                             }`}
                           >
-                            📍 {cite.clause_type}
+                            {cite.clause_type}
                           </button>
                         );
                       })}
@@ -196,8 +207,15 @@ export function DocumentChatDrawer({
                 )}
 
                 {msg.role === "assistant" && (
-                  <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] italic">
-                    AI response assists legal review; never replaces licensed counsel.
+                  <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] space-y-1">
+                    {msg.confidence && (
+                      <div className="font-mono uppercase tracking-wider text-[var(--accent-primary)]">
+                        Confidence: {msg.confidence}
+                      </div>
+                    )}
+                    <div className="italic">
+                      AI response assists legal review; never replaces licensed counsel.
+                    </div>
                   </div>
                 )}
               </div>
@@ -215,7 +233,22 @@ export function DocumentChatDrawer({
         )}
       </CardContent>
 
-      <CardFooter className="border-t border-[var(--border-subtle)] p-3 bg-[var(--bg-surface)]">
+      <CardFooter className="border-t border-[var(--border-subtle)] p-3 bg-[var(--bg-surface)] flex flex-col space-y-2">
+        {error && (
+          <div
+            role="alert"
+            className="w-full p-2 text-[11px] bg-[var(--risk-high-bg)] border border-[var(--risk-high)] text-[var(--risk-high)] flex items-center justify-between"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="underline font-semibold ml-3 shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         <form
           className="flex w-full space-x-2"
           onSubmit={(e) => {
