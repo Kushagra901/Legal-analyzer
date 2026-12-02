@@ -55,6 +55,7 @@ export interface AnalysisDetailResponse {
     rule_set: string;
     violations: string[];
   }>;
+  compliance_violations?: string[];
   extracted_text?: string;
   original_text?: string;
   document_overview?: string;
@@ -99,6 +100,7 @@ export interface ReportResponse {
     rule_set: string;
     violations: string[];
   }>;
+  compliance_violations?: string[];
   generated_at?: string;
 }
 
@@ -287,29 +289,6 @@ const getDocument = async (id: string): Promise<DocumentResponse> => {
   return res.json();
 };
 
-const updateClause = async (
-  documentId: string,
-  clauseId: string,
-  payload: { action?: string; clause_text?: string; risk_level?: string }
-): Promise<AnalysisStatusResponse> => {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}/audit`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      action: payload.action || `Updated clause ${clauseId}: ${payload.clause_text || ""}`,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to update clause.");
-  }
-  return res.json();
-};
-
 const createOrUpdateClauseReview = async (
   documentId: string,
   clauseId: string,
@@ -462,7 +441,6 @@ export const apiClient = {
   uploadDocument,
   getDocument,
   fetchDocument: getDocument,
-  updateClause,
   createOrUpdateClauseReview,
   getDocumentReviews,
   escalateDocument,

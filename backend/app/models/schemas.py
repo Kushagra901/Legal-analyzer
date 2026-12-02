@@ -166,6 +166,8 @@ class DocumentListItemResponse(BaseModel):
     filename: str = Field(..., description="Original filename")
     status: str = Field(..., description="Processing status")
     uploaded_at: str | None = Field(default=None, description="ISO 8601 upload timestamp")
+    safety_score: int | None = Field(default=None, description="Calculated safety score from 0 to 100")
+    risk_level: str | None = Field(default=None, description="Overall document risk level: LOW, MEDIUM, or HIGH")
 
 
 DocumentListResponse = list[DocumentListItemResponse]

@@ -14,8 +14,10 @@ import { DealTermsMatrix } from "@/components/documents/deal-terms-matrix";
 import { RedlineWorkbench } from "@/components/documents/redline-workbench";
 
 interface ClauseItem {
+  id?: string;
   type: string;
   text: string;
+  severity?: string;
   risk_level?: string;
   explanation?: string;
 }
@@ -43,6 +45,7 @@ interface DocumentDetail {
       rule_set: string;
       violations: string[];
     }>;
+    compliance_violations?: string[];
     extracted_text?: string;
     original_text?: string;
     document_overview?: string;
@@ -267,7 +270,17 @@ export default function DocumentDetailPage({
   const analysis = document.analysis || {};
   const clauses = analysis.clauses || [];
   const citations = analysis.citations || [];
-  const compliance = analysis.compliance_checks || [];
+  const compliance =
+    analysis.compliance_checks && analysis.compliance_checks.length > 0
+      ? analysis.compliance_checks
+      : analysis.compliance_violations !== undefined
+      ? [
+          {
+            rule_set: "policy_compliance",
+            violations: analysis.compliance_violations,
+          },
+        ]
+      : [];
   const extractedText =
     document.extracted_text ||
     document.original_text ||
@@ -551,7 +564,12 @@ export default function DocumentDetailPage({
                   <p className="text-xs text-[var(--text-muted)]">No distinct clauses parsed yet.</p>
                 ) : (
                   clauses.map((c, i) => {
-                    const level = (c.risk_level?.toLowerCase() || "low") as "low" | "medium" | "high";
+                    const rawLevel = (c.severity || c.risk_level || "low").toLowerCase();
+                    const level = (
+                      rawLevel === "high" || rawLevel === "medium" || rawLevel === "low"
+                        ? rawLevel
+                        : "low"
+                    ) as "low" | "medium" | "high";
                     return (
                       <div
                         key={i}

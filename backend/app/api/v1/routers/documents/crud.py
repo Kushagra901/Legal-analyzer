@@ -383,6 +383,8 @@ def list_documents(
             filename=doc.filename,
             status=doc.status,
             uploaded_at=doc.uploaded_at.isoformat() if doc.uploaded_at else None,
+            safety_score=doc.safety_score,
+            risk_level=doc.risk_level,
         )
         for doc in docs
     ]
