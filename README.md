@@ -50,12 +50,12 @@ This is an active MVP, not a finished product — several pieces (real OCR, real
 - Full audit logging of every document action
 - Database auto-switching: SQLite locally, Postgres/Supabase in production, zero config changes
 - Admin view of audit logs
-- **PySpark batch analytics** — risk distribution, clause frequency, temporal trends over the document corpus
-- **Apache Kafka event streaming** — decoupled document lifecycle events (uploaded → processing → completed → failed)
-- **Star schema data modelling** — dimensional model with fact tables, SCD Type 2 tracking for document re-analysis history
-- **SQL window functions** — rolling averages, rank/dense_rank, LAG/LEAD, cumulative sums, NTILE quartiles via PostgreSQL analytics views
-- **Lakehouse / Delta Lake architecture** — medallion pattern (Bronze → Silver → Gold) with Databricks notebook and Unity Catalog config
-- **Orchestration pipelines** — Azure Data Factory JSON template + Apache Airflow DAG for the same workflow
+- **PySpark batch analytics** *(experimental, not part of the core product)* — risk distribution, clause frequency, temporal trends over the document corpus
+- **Apache Kafka event streaming** *(experimental, not part of the core product)* — decoupled document lifecycle events (uploaded → processing → completed → failed)
+- **Star schema data modelling** *(experimental, not part of the core product)* — dimensional model with fact tables, SCD Type 2 tracking for document re-analysis history
+- **SQL window functions** *(experimental, not part of the core product)* — rolling averages, rank/dense_rank, LAG/LEAD, cumulative sums, NTILE quartiles via PostgreSQL analytics views
+- **Lakehouse / Delta Lake architecture** *(experimental, not part of the core product)* — medallion pattern (Bronze → Silver → Gold) with Databricks notebook and Unity Catalog config
+- **Orchestration pipelines** *(experimental, not part of the core product)* — Azure Data Factory JSON template + Apache Airflow DAG for the same workflow
 - **MCP server** — Model Context Protocol endpoint exposing document data as LLM-queryable tools/resources
 - **Data quality governance** — automated validation of text extraction, clause quality, embedding dimensions, risk score consistency
 - **Multi-database connectivity** — PostgreSQL (primary), Redis (cache/broker), SQL Server (optional), pgvector (vector store)
@@ -180,10 +180,10 @@ Default ports: backend `8000`, frontend `3000`. Production recommendation: set `
       compliance_service.py    → Rule-set compliance auditing (NDA, GDPR, Employment, etc.)
       embedding_service.py     → 768-dim vector embeddings + pgvector semantic search
       chat_service.py          → RAG-powered document Q&A with citation grounding
-      spark_analytics_service.py    → PySpark batch analytics (risk distribution, trends)
-      event_streaming_service.py    → Apache Kafka producer/consumer for document events
-      lakehouse_service.py          → Medallion architecture (Bronze → Silver → Gold)
-      analytics_etl_service.py      → Star schema ETL: OLTP → dimensional fact tables
+      spark_analytics_service.py    → PySpark batch analytics (experimental, not part of the core product)
+      event_streaming_service.py    → Apache Kafka producer/consumer (experimental, not part of the core product)
+      lakehouse_service.py          → Medallion architecture (experimental, not part of the core product)
+      analytics_etl_service.py      → Star schema ETL: OLTP → dimensional fact tables (experimental, not part of the core product)
       data_quality_service.py       → Automated data validation and governance checks
       mcp_server.py                 → MCP protocol server for LLM tool access
       report_generator_service.py   → PDF/DOCX report generation via ReportLab
@@ -191,17 +191,17 @@ Default ports: backend `8000`, frontend `3000`. Production recommendation: set `
     /models             → SQLAlchemy ORM models + Pydantic v2 schemas
     /workers            → Celery async tasks (document analysis pipeline)
     /core               → config, database, auth, security, logging, rate limiting
-  /migrations
-    0001–0007           → Core OLTP schema (users, documents, clauses, etc.)
-    0008                → Analytics star schema (dim_*, fact_*, SCD Type 2)
-    0009                → SQL window function views (trends, distributions, cumulative)
-  /databricks
-    document_analysis_notebook.py  → Databricks notebook: Delta Lake medallion pipeline
-    unity_catalog_config.py        → Unity Catalog 3-level namespace configuration
-  /orchestration
-    adf_pipeline.json              → Azure Data Factory pipeline definition
-    airflow_dag.py                 → Apache Airflow DAG (TaskFlow API)
-  /tests                → 18+ test modules covering all services
+  /migrations           → Deprecated legacy SQL scripts (use Alembic; see README_DEPRECATED.md)
+    0001–0007           → Legacy OLTP schema scripts
+    0008                → Legacy analytics star schema (experimental)
+    0009                → Legacy SQL window function views (experimental)
+  /databricks           → (experimental, not part of the core product)
+    document_analysis_notebook.py  → Databricks notebook: Delta Lake medallion pipeline (experimental)
+    unity_catalog_config.py        → Unity Catalog 3-level namespace configuration (experimental)
+  /orchestration        → (experimental, not part of the core product)
+    adf_pipeline.json              → Azure Data Factory pipeline definition (experimental)
+    airflow_dag.py                 → Apache Airflow DAG (TaskFlow API, experimental)
+  /tests                → Automated backend pytest test suite
 
 /docker-compose.yml     → Backend + n8n + Redis + Celery + Kafka + Zookeeper
 /.github/workflows      → CI pipeline: lint, audit, test, build
@@ -218,14 +218,14 @@ Upload → OCR/Extract → [Kafka: document.uploaded]
           → Report Generate → Notify User
 ```
 
-### ETL / Data Modelling Layer
+### ETL / Data Modelling Layer *(experimental, not part of the core product)*
 
-The analytics layer implements a **star schema** dimensional model:
+The analytics layer implements an experimental **star schema** dimensional model:
 - **Dimensions:** `dim_document_types`, `dim_clause_categories`, `dim_risk_levels`, `dim_dates`
 - **Facts:** `fact_document_analyses`, `fact_clause_risks`
 - **SCD Type 2:** `dim_documents_scd2` tracks document re-analysis history with `effective_from`, `effective_to`, `is_current` columns and a PostgreSQL trigger
 
-### Lakehouse Architecture (Medallion Pattern)
+### Lakehouse Architecture (Medallion Pattern) *(experimental, not part of the core product)*
 
 | Layer | Content | Storage |
 |---|---|---|
@@ -256,7 +256,7 @@ The analytics layer implements a **star schema** dimensional model:
 | `clause_reviews` | id, clause_id, document_id, user_id, decision, note |
 | `automation_runs` | id, document_id, workflow_name, status, retry_count |
 
-### Analytics Layer (Star Schema)
+### Analytics Layer (Star Schema) *(experimental, not part of the core product)*
 
 | Entity | Type | Key Fields |
 |---|---|---|
@@ -268,7 +268,7 @@ The analytics layer implements a **star schema** dimensional model:
 | `fact_clause_risks` | Fact | clause_id, category_id, risk_level_id, confidence_score |
 | `dim_documents_scd2` | SCD Type 2 | document_id, safety_score, risk_level, effective_from, effective_to, is_current |
 
-### Analytics Views (Window Functions)
+### Analytics Views (Window Functions) *(experimental, not part of the core product)*
 
 | View | Window Functions Used |
 |---|---|
@@ -340,11 +340,11 @@ jobs:
 | **Backend** | FastAPI, Pydantic v2, SQLAlchemy | REST API, schema validation, ORM |
 | **Frontend** | Next.js (App Router), Tailwind CSS, shadcn/ui | Dashboard, document viewer, report UI |
 | **Database** | PostgreSQL (Supabase), pgvector | Primary OLTP store + 768-dim vector embeddings |
-| **Big Data** | Apache Spark / PySpark | Batch analytics: risk distributions, clause trends |
-| **Lakehouse** | Databricks, Delta Lake, Unity Catalog | Medallion architecture (Bronze → Silver → Gold) |
-| **Streaming** | Apache Kafka, confluent-kafka | Document lifecycle event streaming |
-| **Orchestration** | Azure Data Factory, Apache Airflow, n8n, Celery | Pipeline orchestration (multiple options) |
-| **Data Modelling** | Star schema, SCD Type 2, dimensional modelling | Analytics layer: facts, dimensions, slowly changing dims |
+| **Big Data** | Apache Spark / PySpark *(experimental, not part of the core product)* | Batch analytics: risk distributions, clause trends |
+| **Lakehouse** | Databricks, Delta Lake, Unity Catalog *(experimental, not part of the core product)* | Medallion architecture (Bronze → Silver → Gold) |
+| **Streaming** | Apache Kafka, confluent-kafka *(experimental, not part of the core product)* | Document lifecycle event streaming |
+| **Orchestration** | Azure Data Factory, Apache Airflow *(experimental, not part of the core product)*; Celery, n8n *(optional)* | Pipeline orchestration (Celery/FastAPI BackgroundTasks active by default) |
+| **Data Modelling** | Star schema, SCD Type 2, dimensional modelling *(experimental, not part of the core product)* | Analytics layer: facts, dimensions, slowly changing dims |
 | **AI/ML** | Claude API, Gemini API, Ollama, RAG, pgvector | Clause extraction, risk scoring, document Q&A |
 | **MCP** | Model Context Protocol (JSON-RPC) | Exposing document data as LLM-queryable tools |
 | **Cloud** | AWS (Supabase on AWS), Azure (ADF, DevOps), Vercel, Render | Deployment and infrastructure |
@@ -438,7 +438,7 @@ Recommended production strategy: containerized backend + managed Postgres + secr
 
 ## Acknowledgements & Credits
 
-Built with [Next.js](https://nextjs.org), [FastAPI](https://fastapi.tiangolo.com), [SQLAlchemy](https://www.sqlalchemy.org), [Tailwind CSS](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com), [pypdf](https://pypdf.readthedocs.io), the [Gemini API](https://ai.google.dev), and the [Claude API](https://docs.anthropic.com). Automation designed around [n8n](https://n8n.io). Analytics powered by [Apache Spark](https://spark.apache.org) and [PySpark](https://spark.apache.org/docs/latest/api/python/). Event streaming via [Apache Kafka](https://kafka.apache.org). Lakehouse architecture with [Databricks](https://databricks.com) and [Delta Lake](https://delta.io). Orchestration with [Azure Data Factory](https://azure.microsoft.com/en-us/products/data-factory) and [Apache Airflow](https://airflow.apache.org).
+Built with [Next.js](https://nextjs.org), [FastAPI](https://fastapi.tiangolo.com), [SQLAlchemy](https://www.sqlalchemy.org), [Tailwind CSS](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com), [pypdf](https://pypdf.readthedocs.io), the [Gemini API](https://ai.google.dev), and the [Claude API](https://docs.anthropic.com). Optional automation via [n8n](https://n8n.io). Experimental analytics modules (not part of the core product) include integrations for [Apache Spark](https://spark.apache.org), [PySpark](https://spark.apache.org/docs/latest/api/python/), [Apache Kafka](https://kafka.apache.org), [Databricks](https://databricks.com), [Delta Lake](https://delta.io), [Azure Data Factory](https://azure.microsoft.com/en-us/products/data-factory), and [Apache Airflow](https://airflow.apache.org).
 
 ## Appendix
 

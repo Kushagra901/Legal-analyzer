@@ -9,30 +9,32 @@
 
 ## Colour Tokens
 
-Every color token is strictly derived from legal document paper stock and archival law reviews. No gradients, no glassmorphism, and no secondary decorative accent hues.
+Every color token is strictly derived from legal document paper stock and archival law reviews. Live CSS custom properties in `frontend/app/globals.css` and fonts in `frontend/app/layout.tsx` are the source of truth. No gradients, no glassmorphism, and no secondary decorative accent hues.
 
 ```css
 :root {
   /* Canvas & Structural Backgrounds */
-  --bg-page: #FBFBF9;          /* Warm off-white, unbleached legal rag paper */
+  --background: #f9f6f0;       /* Alias for --bg-page */
+  --foreground: #1c1c1c;       /* Alias for --text-main */
+  --bg-page: #f9f6f0;          /* Warm off-white, unbleached legal rag paper */
   --bg-surface: #FFFFFF;       /* Crisp white surface for cards and table rows */
-  --bg-subtle: #F4F4F0;        /* Inset table headers, muted callout boxes */
+  --bg-subtle: #F4F4F0;        /* Inset table headers, muted callout boxes (extension token) */
 
   /* Text & Ink Tokens */
-  --text-main: #111827;        /* Near-black legal ink (high contrast, WCAG AAA) */
+  --text-main: #1c1c1c;        /* Near-black legal ink (high contrast) */
   --text-muted: #6B7280;       /* Neutral docket gray for metadata and captions */
   --text-inverse: #FFFFFF;     /* Contrast text for primary buttons & dark badges */
 
   /* Hairline Borders */
   --border-subtle: #E5E5E0;    /* 1px hairline rule separating sections and rows */
-  --border-dark: #111827;      /* 1px dark hairline for active borders and focus */
+  --border-dark: #1c1c1c;      /* 1px dark hairline for active borders and focus */
 
   /* Single Accent Palette: Deep Navy */
-  --accent-primary: #1B2A4A;   /* Deep Navy: Used solely for primary CTA & header */
-  --accent-hover: #0F172A;     /* Navy hover state */
+  --accent-primary: #0d1b2a;   /* Deep Navy: Used solely for primary CTA & header */
+  --accent-hover: #0a1420;     /* Navy hover state */
   --accent-tint: #EEF2F6;      /* 4% navy tint for table selection / active state */
 
-  /* Semantic Risk Indicators (Functional, never decorative) */
+  /* Semantic Risk Indicators & Highlights (Functional, never decorative) */
   --risk-low: #166534;         /* Forest green: standard/balanced term */
   --risk-low-bg: #F0FDF4;
   --risk-low-border: #BBF7D0;
@@ -44,6 +46,8 @@ Every color token is strictly derived from legal document paper stock and archiv
   --risk-high: #991B1B;        /* Crimson red: severe exposure or missing term */
   --risk-high-bg: #FEF2F2;
   --risk-high-border: #FECACA;
+
+  --highlight-clause: #f5e6b8; /* Warm archival marker highlight for linked source clauses */
 }
 ```
 
@@ -53,8 +57,8 @@ Every color token is strictly derived from legal document paper stock and archiv
 
 Strict hierarchy inspired by legal memorandums and classic law journals. Contrast is created through font pairings, scale, and uppercase tracking rather than multiple colors.
 
-- **Heading Font:** `Playfair Display` (serif) — Georgia fallback. Weight: 400 (normal) and 600 (semibold).
-- **Body & UI Font:** `Inter` (clean sans-serif) — IBM Plex Sans / system-ui fallback. Weight: 400 (regular), 500 (medium), 600 (semibold).
+- **Heading Font (`--font-serif`):** `Newsreader` (serif, italic/normal, weights `400`, `500`, `600`) — `Georgia` fallback.
+- **Body & UI Font (`--font-sans`):** `IBM Plex Sans` (clean sans-serif, weights `400`, `500`, `600`, `700`) — `system-ui` fallback.
 - **Monospace Font (Clauses & Citations):** `JetBrains Mono` / `Courier New` for raw extracted text and statutory references.
 
 ### Scale & Hierarchy
@@ -89,8 +93,8 @@ Strict hierarchy inspired by legal memorandums and classic law journals. Contras
 ## Components
 
 ### 1. Buttons
-- **Primary:** Deep navy background (`#1B2A4A`), white text, 1px border (`#1B2A4A`), sharp corners (`rounded-none`), height 36px (compact) or 44px (touch). Hover: `#0F172A`. No shadows.
-- **Secondary / Outline:** White or transparent background, `#111827` ink text, 1px hairline border (`#E5E5E0`), hover background `#F4F4F0`.
+- **Primary:** Deep navy background (`#0d1b2a`), white text, 1px border (`#0d1b2a`), sharp corners (`rounded-none`), height 36px (compact) or 44px (touch). Hover: `#0a1420`. No shadows.
+- **Secondary / Outline:** White or transparent background, `#1c1c1c` ink text, 1px hairline border (`#E5E5E0`), hover background `#F4F4F0`.
 - **Destructive:** White background, Crimson text (`#991B1B`), 1px border (`#FECACA`), hover background `#FEF2F2`.
 
 ### 2. Cards & Split Panes
@@ -102,7 +106,7 @@ Strict hierarchy inspired by legal memorandums and classic law journals. Contras
 - Generous row height: `min-h-[48px]`.
 - Sticky header with `#F4F4F0` background and 1px bottom border.
 - Right-aligned numerical columns (scores, clause counts, dates).
-- Hover state: subtle background change to `#FBFBF9`. No zebra striping.
+- Hover state: subtle background change to `#f9f6f0`. No zebra striping.
 
 ### 4. Risk & Confidence Badges
 - Inline rectangular badges: `rounded-none`, uppercase font-mono or font-sans tracking-widest, size `10px` or `11px`.
