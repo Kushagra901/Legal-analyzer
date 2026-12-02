@@ -1,72 +1,112 @@
-"""Tests for DataQualityService.
+"""Real database integration tests for DataQualityService (Phase 0 Task 0.2)."""
 
-Uses SQLite in-memory database to test data quality validation logic.
-"""
+import uuid
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base
+from app.models import Clause, Document, ExtractedText, RiskFlag, User
+from app.services.data_quality_service import DataQualityService
+
+engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base.metadata.create_all(bind=engine)
 
 
-# Mock DataQualityService
-class DataQualityService:
-    def validate_extracted_text(self, text: str) -> bool:
-        return bool(text and len(text.strip()) > 0)
+@pytest.fixture(autouse=True)
+def reset_dq_tables():
+    db = TestingSessionLocal()
+    db.query(RiskFlag).delete()
+    db.query(Clause).delete()
+    db.query(ExtractedText).delete()
+    db.query(Document).delete()
+    db.query(User).delete()
+    db.commit()
+    db.close()
+    yield
 
-    def validate_clause_extraction(self, clauses: list) -> bool:
-        return bool(clauses and len(clauses) > 0)
 
-    def validate_embedding_quality(self, embedding: list, expected_dim: int = 1536) -> bool:
-        return bool(embedding and len(embedding) == expected_dim)
+def test_real_data_quality_checks_against_orm_schema():
+    db = TestingSessionLocal()
+    user_id = uuid.uuid4()
+    doc_id = uuid.uuid4()
+    db.add(User(id=user_id, email="dq@example.com", role="user"))
+    db.add(
+        Document(
+            id=doc_id,
+            user_id=user_id,
+            filename="dq_contract.pdf",
+            status="completed",
+            safety_score=80,
+            risk_level="LOW",
+        )
+    )
+    db.add(
+        ExtractedText(
+            id=uuid.uuid4(),
+            document_id=doc_id,
+            content="This Master Services Agreement establishes clear obligations for both contracting parties over twenty-four months.",
+            method="native",
+        )
+    )
+    norm_val = 1.0 / (768 ** 0.5)
+    clause = Clause(
+        id=uuid.uuid4(),
+        document_id=doc_id,
+        clause_type="Term",
+        clause_text="Term shall continue for twenty-four months.",
+        confidence_score=0.92,
+        embedding=[norm_val] * 768,
+    )
+    db.add(clause)
+    db.flush()
+    db.add(RiskFlag(id=uuid.uuid4(), clause_id=clause.id, severity="LOW", explanation="Standard term"))
+    db.commit()
 
-    def validate_risk_scoring(self, score: float) -> bool:
-        return 0.0 <= score <= 100.0
+    svc = DataQualityService()
+    results = svc.run_full_quality_check(doc_id, db)
+    assert [r.status for r in results] == ["pass", "pass", "pass", "pass"]
 
-    def run_full_quality_check(self, data: dict) -> dict:
-        return {
-            "text_valid": self.validate_extracted_text(data.get("text", "")),
-            "clauses_valid": self.validate_clause_extraction(data.get("clauses", [])),
-            "score_valid": self.validate_risk_scoring(data.get("score", -1)),
-            "overall_status": "PASS"
-        }
+    report = svc.generate_quality_report(db)
+    assert report["status"] == "completed"
+    assert report["metrics"]["total_documents_checked"] == 1
+    assert "+" in report["timestamp"] or report["timestamp"].endswith("Z")
+    db.close()
 
-@pytest.fixture
-def dq_service():
-    return DataQualityService()
 
-def test_validate_extracted_text_passes_valid_content(dq_service):
-    assert dq_service.validate_extracted_text("Valid document content.") is True
+def test_real_data_quality_catches_invalid_clause_text_severity_and_empty_extracted_text():
+    db = TestingSessionLocal()
+    user_id = uuid.uuid4()
+    doc_id = uuid.uuid4()
+    db.add(User(id=user_id, email="dqfail@example.com", role="user"))
+    db.add(Document(id=doc_id, user_id=user_id, filename="empty.pdf", status="completed", safety_score=90, risk_level="HIGH"))
+    clause = Clause(
+        id=uuid.uuid4(),
+        document_id=doc_id,
+        clause_type="Broken",
+        clause_text="   ",
+        confidence_score=1.4,
+    )
+    db.add(clause)
+    db.flush()
+    db.add(RiskFlag(id=uuid.uuid4(), clause_id=clause.id, severity="EXTREME_UNKNOWN", explanation="Bad"))
+    db.commit()
 
-def test_validate_extracted_text_fails_empty_content(dq_service):
-    assert dq_service.validate_extracted_text("") is False
-    assert dq_service.validate_extracted_text("   ") is False
+    svc = DataQualityService()
+    ext_res = svc.validate_extracted_text(doc_id, db)
+    assert ext_res.status == "fail"
 
-def test_validate_clause_extraction_passes_valid_clauses(dq_service):
-    assert dq_service.validate_clause_extraction(["clause 1", "clause 2"]) is True
+    clause_res = svc.validate_clause_extraction(doc_id, db)
+    assert clause_res.status == "fail"
+    assert len(clause_res.details) == 3
 
-def test_validate_clause_extraction_fails_no_clauses(dq_service):
-    assert dq_service.validate_clause_extraction([]) is False
-
-def test_validate_embedding_quality_passes_correct_dimensions(dq_service):
-    embedding = [0.1] * 1536
-    assert dq_service.validate_embedding_quality(embedding) is True
-    assert dq_service.validate_embedding_quality([0.1] * 100) is False
-
-def test_validate_risk_scoring_passes_valid_scores(dq_service):
-    assert dq_service.validate_risk_scoring(50.0) is True
-    assert dq_service.validate_risk_scoring(0.0) is True
-    assert dq_service.validate_risk_scoring(100.0) is True
-
-def test_validate_risk_scoring_fails_out_of_range(dq_service):
-    assert dq_service.validate_risk_scoring(-5.0) is False
-    assert dq_service.validate_risk_scoring(105.0) is False
-
-def test_run_full_quality_check_returns_structured_report(dq_service):
-    data = {
-        "text": "Sample",
-        "clauses": ["c1"],
-        "score": 85.0
-    }
-    report = dq_service.run_full_quality_check(data)
-    assert report["text_valid"] is True
-    assert report["clauses_valid"] is True
-    assert report["score_valid"] is True
-    assert "overall_status" in report
+    risk_res = svc.validate_risk_scoring(doc_id, db)
+    assert risk_res.status == "warning"
+    db.close()
