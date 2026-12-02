@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -14,6 +14,22 @@ export default function DashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [userRole, setUserRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active || !data.session) return;
+      const role =
+        data.session.user.user_metadata?.role ||
+        data.session.user.app_metadata?.role ||
+        "user";
+      setUserRole(String(role));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
@@ -55,9 +71,11 @@ export default function DashboardLayout({
         </div>
 
         <div className="flex items-center space-x-4 text-xs">
-          <span className="text-[var(--text-muted)] border-r border-[var(--border-subtle)] pr-4">
-            Licensed User Mode
-          </span>
+          {userRole && (
+            <span className="text-[var(--text-muted)] border-r border-[var(--border-subtle)] pr-4 uppercase tracking-wider font-mono text-[11px]">
+              Role: {userRole}
+            </span>
+          )}
           <button
             onClick={handleSignOut}
             className="text-[var(--text-muted)] hover:text-[var(--text-main)] font-semibold uppercase tracking-wider cursor-pointer"
