@@ -54,6 +54,16 @@ def chat_with_document(
     if not question or not question.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Question cannot be empty.")
 
+    conv_id = uuid.uuid4()
+    if body.conversation_id is not None and str(body.conversation_id).strip():
+        try:
+            conv_id = uuid.UUID(str(body.conversation_id).strip())
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid conversation_id format. Expected a valid UUID.",
+            )
+
     embedding_service = EmbeddingService()
 
     # 1. Ensure document has chunks; if not yet chunked, chunk it now
@@ -94,8 +104,6 @@ def chat_with_document(
         chunks=chunks_data,
         document_metadata={"filename": doc.filename, "document_id": str(doc.id)}
     )
-
-    conv_id = uuid.UUID(body.conversation_id) if body.conversation_id else uuid.uuid4()
 
     # 4. Save both user question and assistant answer to chat_messages
     user_msg = ChatMessage(
