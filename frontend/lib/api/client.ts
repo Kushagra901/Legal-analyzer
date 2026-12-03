@@ -5,6 +5,17 @@
  */
 
 import { createClient as createBrowserSupabase } from "@/lib/supabase/client";
+import type {
+  ClauseExplanation,
+  DocumentExplanationsResponse,
+  DocumentOutlineResponse,
+  ExplanationFeedbackRequest,
+  ExplanationFeedbackResponse,
+  SimplifyStatusResponse,
+  SimplifyTriggerResponse,
+} from "./types-comprehension";
+
+export * from "./types-comprehension";
 
 export interface DocumentListItemResponse {
   document_id: string;
@@ -37,6 +48,9 @@ export interface ClauseResponse {
   risk_level?: string;
   severity?: string;
   explanation?: string;
+  start_char?: number | null;
+  end_char?: number | null;
+  offset_confidence?: string | null;
 }
 
 
@@ -435,6 +449,135 @@ const getQuickSummary = async (documentId: string): Promise<QuickSummaryResponse
   return res.json();
 };
 
+const explainClause = async (
+  documentId: string,
+  clauseId: string,
+  language = "en",
+  force = false
+): Promise<ClauseExplanation> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language, force: String(force) });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/clauses/${clauseId}/explain?${params.toString()}`,
+    { method: "POST", headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to generate plain-English explanation.");
+  }
+  return res.json();
+};
+
+const getClauseExplanation = async (
+  documentId: string,
+  clauseId: string,
+  language = "en"
+): Promise<ClauseExplanation> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/clauses/${clauseId}/explanation?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load clause explanation.");
+  }
+  return res.json();
+};
+
+const getDocumentExplanations = async (
+  documentId: string,
+  language = "en"
+): Promise<DocumentExplanationsResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/explanations?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load document explanations.");
+  }
+  return res.json();
+};
+
+const triggerSimplifyDocument = async (
+  documentId: string,
+  language = "en",
+  force = false
+): Promise<SimplifyTriggerResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language, force: String(force) });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/simplify?${params.toString()}`,
+    { method: "POST", headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to queue document simplification.");
+  }
+  return res.json();
+};
+
+const getSimplifyStatus = async (
+  documentId: string,
+  language = "en"
+): Promise<SimplifyStatusResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/simplify/status?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to read simplification progress.");
+  }
+  return res.json();
+};
+
+const submitExplanationFeedback = async (
+  documentId: string,
+  clauseId: string,
+  payload: ExplanationFeedbackRequest,
+  language = "en"
+): Promise<ExplanationFeedbackResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/clauses/${clauseId}/explanation/feedback?${params.toString()}`,
+    {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to record explanation feedback.");
+  }
+  return res.json();
+};
+
+const getDocumentOutline = async (
+  documentId: string,
+  language = "en"
+): Promise<DocumentOutlineResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/outline?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load guided-reading outline.");
+  }
+  return res.json();
+};
+
 export const apiClient = {
   getDocuments,
   fetchDocuments: getDocuments,
@@ -453,6 +596,13 @@ export const apiClient = {
   getDocumentChatHistory,
   getDeepExtraction,
   getQuickSummary,
+  explainClause,
+  getClauseExplanation,
+  getDocumentExplanations,
+  triggerSimplifyDocument,
+  getSimplifyStatus,
+  submitExplanationFeedback,
+  getDocumentOutline,
 };
 
 
