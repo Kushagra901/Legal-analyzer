@@ -114,6 +114,11 @@ class ClauseResponse(BaseModel):
         default=None, description="CUAD 41 standard clause category classification"
     )
     confidence_score: float | None = Field(default=None, description="Model confidence score for clause extraction")
+    start_char: int | None = Field(default=None, description="Start character offset in extracted_text.content")
+    end_char: int | None = Field(default=None, description="End character offset in extracted_text.content")
+    offset_confidence: str | None = Field(
+        default=None, description="Source span resolution method: exact, normalized, fuzzy, or unknown"
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -403,3 +408,93 @@ class ProcessPipelineResponse(BaseModel):
     """Document pipeline processing response schema."""
     document_id: str = Field(..., description="UUID of the processed document")
     status: str = Field(..., description="Processing status of the pipeline")
+
+
+class ExplanationSentenceResponse(BaseModel):
+    """Single source-linked plain-English sentence inside a clause explanation."""
+    idx: int = Field(..., description="Zero-based sentence index")
+    text: str = Field(..., description="Plain-English explanation sentence")
+    source_quote: str = Field(..., description="Verbatim quote copied from the source clause")
+    source_start: int | None = Field(default=None, description="Start char offset in extracted_text.content")
+    source_end: int | None = Field(default=None, description="End char offset in extracted_text.content")
+    link_method: str = Field(..., description="Span match method: exact, normalized, fuzzy, or none")
+    faithfulness: str = Field(..., description="Sentence verdict: supported, partial, or unsupported")
+    issues: list[str] = Field(default_factory=list, description="Detected verification issues")
+
+
+class GlossaryItemResponse(BaseModel):
+    """Plain-English definition for a legal term found in a clause."""
+    term: str = Field(..., description="Legal term")
+    meaning: str = Field(..., description="Short plain-English definition")
+
+
+class ClauseExplanationResponse(BaseModel):
+    """Source-linked plain-English clause explanation and faithfulness evaluation."""
+    explanation_id: str = Field(..., description="Explanation UUID")
+    document_id: str = Field(..., description="Parent document UUID")
+    clause_id: str = Field(..., description="Parent clause UUID")
+    language: str = Field(default="en", description="Explanation language code")
+    explanation_text: str = Field(..., description="Combined plain-English explanation text")
+    sentences: list[ExplanationSentenceResponse] = Field(default_factory=list)
+    glossary: list[GlossaryItemResponse] = Field(default_factory=list)
+    faithfulness_score: float = Field(..., description="Faithfulness score in [0.0, 1.0]")
+    faithfulness_status: str = Field(..., description="verified, needs_review, or unverified")
+    generator_tier: str = Field(..., description="claude, gemini, ollama, or rules")
+    judge_tier: str | None = Field(default=None, description="claude, gemini, ollama, or null")
+    reading_grade_source: float | None = Field(default=None)
+    reading_grade_explained: float | None = Field(default=None)
+    cached: bool = Field(default=False, description="True when served from source_hash cache")
+    disclaimer: str = Field(
+        default="This analysis assists document review and is not legal advice.",
+        description="Mandatory non-legal-advice disclaimer",
+    )
+    created_at: str = Field(..., description="ISO 8601 UTC timestamp")
+
+
+class DocumentExplanationsResponse(BaseModel):
+    """Collection of plain-English clause explanations for a document."""
+    document_id: str = Field(..., description="Document UUID")
+    language: str = Field(default="en", description="Explanation language code")
+    items: list[ClauseExplanationResponse] = Field(default_factory=list)
+
+
+class SimplifyTriggerResponse(BaseModel):
+    """Response for triggering asynchronous document clause simplification."""
+    task_id: str = Field(..., description="Background task identifier")
+    state: str = Field(..., description="queued")
+    total: int = Field(..., description="Number of target clauses queued for simplification")
+
+
+class SimplifyStatusResponse(BaseModel):
+    """Progress status for asynchronous document clause simplification."""
+    state: str = Field(..., description="idle, queued, running, completed, or failed")
+    done: int = Field(..., description="Number of target clauses processed")
+    total: int = Field(..., description="Total target clauses in batch")
+
+
+class ExplanationFeedbackRequest(BaseModel):
+    """User clarity feedback payload for a clause explanation."""
+    helpful: bool = Field(..., description="True when clear/helpful, False when unclear")
+    comment: str | None = Field(default=None, max_length=500, description="Optional feedback note")
+
+
+class ExplanationFeedbackResponse(BaseModel):
+    """Response confirming recorded explanation feedback."""
+    status: str = Field(default="recorded")
+
+
+class OutlineSectionResponse(BaseModel):
+    """Section entry inside a guided-reading document outline."""
+    label: str = Field(..., description="Clause category or section heading")
+    clause_ids: list[str] = Field(default_factory=list)
+    summary: str = Field(..., description="First verified explanation sentence or category fallback")
+    severity: str | None = Field(default=None, description="low, medium, high, or null")
+    reading_minutes: int = Field(..., description="Estimated reading time in minutes")
+    explanation_status: str = Field(..., description="none, verified, needs_review, or unverified")
+
+
+class DocumentOutlineResponse(BaseModel):
+    """Guided-reading outline built from existing clauses and cached explanations."""
+    document_id: str = Field(..., description="Document UUID")
+    total_reading_minutes: int = Field(..., description="Total estimated reading time in minutes")
+    sections: list[OutlineSectionResponse] = Field(default_factory=list)

@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     # SQL Server (optional secondary database)
     SQL_SERVER_CONNECTION_STRING: str = ""
 
+    # Phase 1: Comprehension + Faithfulness Feature Flags
+    SIMPLIFY_ON_UPLOAD: bool = False
+    READING_GRADE_TARGET: int = 8
+    FAITHFULNESS_JUDGE_ENABLED: bool = True
+    NLI_CHECK_ENABLED: bool = False
+    FAITHFULNESS_VERIFIED_MIN: float = 0.90
+    FAITHFULNESS_REVIEW_MIN: float = 0.60
+    SIMPLIFY_BATCH_SEVERITIES: str = "MEDIUM,HIGH"
+
     def validate_production_secrets(self) -> None:
         """
         Validates that critical security secrets are not left as defaults in production.
