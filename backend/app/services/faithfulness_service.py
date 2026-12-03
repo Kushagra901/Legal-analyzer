@@ -203,7 +203,7 @@ class FaithfulnessService:
         Execute Layer 2 batched LLM entailment judgment via a tier distinct from generator_tier.
         Returns (judge_tier_or_none, verdict_by_idx).
         """
-        if not settings.FAITHFULNESS_JUDGE_ENABLED or not sentences:
+        if generator_tier == "rules" or not settings.FAITHFULNESS_JUDGE_ENABLED or not sentences:
             return None, {}
 
         candidate_tiers = self._available_tiers_excluding(generator_tier)
@@ -359,7 +359,13 @@ class FaithfulnessService:
             if not l1["passed"]:
                 score = 0.0
                 verdict = "unsupported"
-                entailment = "unsupported"
+                if judge_tier is not None and idx in l2_verdicts:
+                    entailment = l2_verdicts[idx]["verdict"]
+                    for term in l2_verdicts[idx]["omitted_critical_terms"]:
+                        if term not in all_omitted:
+                            all_omitted.append(term)
+                else:
+                    entailment = "skipped"
             elif judge_tier is not None and idx in l2_verdicts:
                 l2 = l2_verdicts[idx]
                 verdict = l2["verdict"]

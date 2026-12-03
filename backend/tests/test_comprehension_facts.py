@@ -35,9 +35,13 @@ def test_modal_strength_and_negation_count():
     """Obligation, advisory, permission, and negation parity behave deterministically."""
     assert modal_strength("Provider shall maintain insurance.") == 3
     assert modal_strength("Provider must notify Client.") == 3
+    assert modal_strength("The parties agree to submit disputes here.") == 3
     assert modal_strength("Neither party shall not waive rights.") == 3
+    assert modal_strength("Neither party may assign rights.") == 3
     assert modal_strength("Parties should review annually.") == 2
     assert modal_strength("Either party may terminate.") == 1
+    assert modal_strength("Either party has the permission to end the contract.") == 1
+    assert modal_strength("They can end the contract for no reason.") == 1
     assert modal_strength("Agreement effective on execution.") == 0
     assert modal_strength(None) == 0
     assert modal_strength("") == 0

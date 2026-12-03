@@ -173,14 +173,17 @@ _NEGATION_RE = re.compile(
 _OBLIGATION_OR_PROHIBITION_RE = re.compile(
     r"(?i)\b(?:"
     r"shall(?:\s+not)?|must(?:\s+not)?|may\s+not|cannot|can\s+not|"
+    r"neither\b.{0,40}\b(?:may|can)|no\s+party\s+(?:may|can)|"
     r"will(?:\s+not)?|won't|shan't|mustn't|can't|"
+    r"agree(?:s)?\s+to|undertake(?:s)?\s+to|covenant(?:s)?\s+to|"
     r"is\s+required\s+to|are\s+required\s+to|is\s+obligated\s+to|are\s+obligated\s+to|"
     r"prohibited\s+from|forbidden\s+from"
     r")\b"
 )
 _ADVISORY_RE = re.compile(r"(?i)\b(?:should(?:\s+not)?|shouldn't|ought\s+(?:not\s+)?to)\b")
 _PERMISSION_RE = re.compile(
-    r"(?i)\b(?:may(?!\s+not\b)|can(?!\s+not\b)|permitted\s+to|allowed\s+to|has\s+the\s+right\s+to)\b"
+    r"(?i)\b(?:may(?!\s+not\b)|can(?!\s+not\b)|permitted\s+to|allowed\s+to|"
+    r"has\s+(?:the\s+)?(?:permission|right|option)\s+to|have\s+(?:the\s+)?(?:permission|right|option)\s+to)\b"
 )
 
 _DEFINED_QUOTED_RE = re.compile(r'["\u201c]([^"\u201d]{2,60})["\u201d]')
@@ -295,16 +298,14 @@ def normalize_number(text: str | None) -> float | None:
 def modal_strength(text: str | None) -> int:
     """
     Return the strongest modal / obligation level in the text:
-      3 = obligation or prohibition (shall, must, will, shall not, must not, may not, cannot)
+      3 = obligation or prohibition (shall, must, agree to, shall not, must not, may not, cannot)
       2 = advisory (should, ought to)
-      1 = permission (may, can, permitted to)
+      1 = permission (may, can, permitted to, has permission/right to)
       0 = no modal marker present
     """
     if text is None or not isinstance(text, str) or not text.strip():
         return 0
     if _OBLIGATION_OR_PROHIBITION_RE.search(text):
-        return 3
-    if negation_count(text) > 0 and _PERMISSION_RE.search(text):
         return 3
     if _ADVISORY_RE.search(text):
         return 2
