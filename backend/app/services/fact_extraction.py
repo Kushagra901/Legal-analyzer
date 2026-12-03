@@ -304,6 +304,8 @@ def modal_strength(text: str | None) -> int:
         return 0
     if _OBLIGATION_OR_PROHIBITION_RE.search(text):
         return 3
+    if negation_count(text) > 0 and _PERMISSION_RE.search(text):
+        return 3
     if _ADVISORY_RE.search(text):
         return 2
     if _PERMISSION_RE.search(text):
@@ -393,6 +395,7 @@ def extract_facts(text: str | None) -> dict[str, Any]:
 
     numbers: list[float] = []
     amounts: list[dict[str, Any]] = []
+    numeric_chars = list(non_date_text)
 
     for m in _NUMERIC_SCALE_RE.finditer(non_date_text):
         prefix = m.group(1) or ""
@@ -406,8 +409,11 @@ def extract_facts(text: str | None) -> dict[str, Any]:
         currency = _detect_currency(prefix)
         if currency:
             amounts.append({"value": val, "currency": currency})
+        for i in range(m.start(), m.end()):
+            numeric_chars[i] = " "
 
-    for m in _WORD_ONLY_NUMBER_RE.finditer(non_date_text):
+    remaining_text = "".join(numeric_chars)
+    for m in _WORD_ONLY_NUMBER_RE.finditer(remaining_text):
         val = _words_to_float(m.group(1))
         if val is not None and val not in numbers:
             numbers.append(val)
