@@ -8,7 +8,7 @@ Last updated: 2026-12-03   Agent session: S2
 |---|---|---|---|---|
 | S0 verification | n/a (verified on fix/pre-deployment-security-and-ops-hardening @ 71ee9c1) | done | yes | S0_VERIFICATION_REPORT.md |
 | S1 Phase 0 | phase-0-stabilize | done | yes | reports/PHASE_0_REPORT.md |
-| S2 Phase 1 | phase-1-explanations | in progress | | reports/PHASE_1_REPORT.md |
+| S2 Phase 1 | phase-1-explanations | done (awaiting owner review) | | reports/PHASE_1_REPORT.md |
 | S3 Phase 2 | phase-2-retrieval-evals | not started | | reports/PHASE_2_REPORT.md |
 | S4 Phase 3 | phase-3-verification | not started | | reports/PHASE_3_REPORT.md |
 
@@ -26,22 +26,31 @@ Last updated: 2026-12-03   Agent session: S2
 | 0.8 | Add `npm run lint` to CI, register `slow`/`postgres` pytest markers, annotate 4 slowest test files | done | 3eb8cd3, b54feb2 | Backend fast CI selection (`-m "not slow and not postgres"`): 257 passed, 31 deselected, 48.52s, 78.62% cov | Annotated `test_api_rate_limiting.py`, `test_evaluate_contracts.py`, `test_upload.py`, `test_document_process_pipeline.py` with `pytestmark = pytest.mark.slow` (approved) |
 | 0.9 | Align `DESIGN.md`, deprecate legacy SQL migrations (`README_DEPRECATED.md`), label experimental modules in `README.md` | done | 363ddca | Verified all 11 legacy SQL files + `migrate.py` intact | Updated `DESIGN.md` tokens to match `globals.css`/`layout.tsx` |
 | 0.10 | Capture Phase 0 baseline artifacts and live 30-contract CUAD re-run (`seed=42`) | done | 4b983f1 | Live CUAD 30 contracts (`gemini-3.1-flash-lite`, `224.47s`): Macro F1 `0.5444`, Micro F1 `0.6829`; full suite: 288 passed (`138.87s`, `83%` cov) | Saved comparison and SW baseline in `backend/evals/reports/baseline/BASELINE.md` |
+| 1.1 | Add nullable `Clause` offsets, `ClauseExplanation`/`ExplanationFeedback` models, schemas, Phase 1 flags, and pin `rapidfuzz==3.14.7` | done | 32e91eb | Included in `test_comprehension_migration.py` + `test_model_indexes.py` + full suite | Added B1/B2/B3/B16 fields; left `SIMPLIFY_ON_UPLOAD=False` |
+| 1.2 | Add Alembic migration `c3d4e5f6a7b8` (`down_revision=b2c3d4e5f6a7`) with offsets, tables, indexes, and Postgres RLS guards | done | 32e91eb | `test_comprehension_migration.py` + `test_alembic_bootstrap.py` + `test_model_indexes.py`: 4 passed (`8.30s`) | Verified `upgrade head` -> `downgrade b2c3d4e5f6a7` -> re-`upgrade head` on SQLite `tmp_path` |
+| 1.3 | Build deterministic fact extractor (`extract_facts`, Indian/US currency & numbers, dates, durations, modal strength, negation) | done | 62b9f7c | `test_comprehension_facts.py` passed (`0` failures) | Refined modal/prohibition regexes further in `d17b1f1` |
+| 1.4 | Implement character-offset span linker (`locate_span`, `ensure_clause_offsets`) and `SimplificationService` (`source_hash` cache, `===BEGIN_DOC_...===`) | done | 3c9891a | `test_comprehension_simplification.py` passed (`0` failures) | Exact -> normalized -> `rapidfuzz` fuzzy (`>=90` / `>=92`); Claude/Gemini/Ollama/rules fallback |
+| 1.5 | Implement `FaithfulnessService` (L1 deterministic rules + `-0.05` omission penalty, distinct-tier L2 judge, optional lazy L3 NLI) | done | 3c9891a | `test_comprehension_faithfulness.py` passed (`0` failures) | Caps status at `needs_review` when `judge_tier is None` |
+| 1.6 | Mount 7 comprehension endpoints under `/api/v1/documents/{document_id}` with auth, `@limiter.limit`, and `audit_logs` | done | d911982 | `test_comprehension_api.py` + `test_comprehension_isolation.py` passed | Covered `200`/`201`/`202`/`400`/`404`/`409`/`422`, rate limits, and cross-org isolation |
+| 1.7 | Add Celery batch simplification task `comprehension_tasks.py` and register in `celery_app.py` (`B11`) | done | d911982 | `test_comprehension_worker.py` passed | Targets severities in `SIMPLIFY_BATCH_SEVERITIES`; tracks state on `AutomationRun` |
+| 1.8 | Add `FaithfulnessBadge`, `PlainEnglishPanel`, `OutlineRail`, Pane 1 `<mark data-testid="pane-1-span-highlight">`, and API client methods | done | 3079f48, 2eb553d | Frontend `tsc`, `eslint`, `vitest`: 12 files, 27 passed (`8.70s`; `+4` new test files / `+6` tests) | Reused `Badge`/`Button`/`Skeleton`; gated `unverified` behind user reveal; `npm run build` not verified in sandbox |
+| 1.9 | Create `explain_faults.jsonl`, `run_phase1_eval.py`, and capture live 6-doc acceptance snapshot (`phase1_acceptance.json`) | done | d17b1f1 | 7 Phase 1 backend test files: 21 passed (`21.01s`); L1 benchmark: `12/12` caught (`0/8` FP); 6-doc live eval: `97.78%` (`44/45`) linked | Gemini-only live environment (`judge_tier="none"`); see `PHASE_1_REPORT.md` |
 
 ## Metrics ledger (measured values only)
 | Metric | How measured | Baseline | After | Phase |
 |---|---|---|---|---|
-| Backend tests (count, runtime) | `.\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing --tb=short -q` | 286 passed, 448.03 s (44 `test_*.py` files) | 288 passed, 138.87 s (fast CI `-m "not slow and not postgres"`: 257 passed in 48.52 s) | 0 to 3 |
-| Backend line coverage | `pytest --cov=app` | 82% (4,903 stmts, 861 miss) | 83% (4,996 stmts, 860 miss; fast CI: 78.62%) | 0 to 3 |
-| Frontend tests & lint | `npx tsc --noEmit && npm run lint && npm test` | 18 passed (6 files), lint clean; `npm run build` failed in offline proxy | 21 passed (8 files, 20.82 s), `tsc` + `eslint` clean; `npm run build` not verified in agent environment | 0 to 3 |
+| Backend tests (count, runtime) | `.\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing --tb=short -q` | 286 passed, 448.03 s (44 `test_*.py` files) | Phase 0: 288 passed, 138.87 s; Phase 1: 309 passed, 155.33 s (fast CI `-m "not slow and not postgres"`: 278 passed, 31 deselected, 58.78 s) | 0 to 3 |
+| Backend line coverage | `pytest --cov=app` | 82% (4,903 stmts, 861 miss) | Phase 0: 83% (4,996 stmts, 860 miss); Phase 1: 83% (6,014 stmts, 1,029 miss; fast CI: 79.65%) | 0 to 3 |
+| Frontend tests & lint | `npx tsc --noEmit && npm run lint && npm test` | 18 passed (6 files), lint clean; `npm run build` failed in offline proxy | Phase 0: 21 passed (8 files, 20.82 s); Phase 1: 27 passed (12 files, 8.70 s), `tsc` + `eslint` clean; `npm run build` not verified in agent environment | 0 to 3 |
 | CUAD micro P / R / F1 (30 contracts, seed 42) | `scripts/evaluate_contracts.py --cuad-path ./data/CUAD_v1.json --num-contracts 30 --seed 42` | 0.8357 / 0.5801 / 0.6848 (`cuad_real_30_benchmark.json`) | 0.8299 / 0.5801 / 0.6829 (Tier 2 `gemini-3.1-flash-lite`, `cuad_real_30_phase0_rerun.json`) | 0, 2 (optional) |
 | CUAD macro F1, non-zero categories | `cuad_real_30_benchmark.json` vs `cuad_real_30_phase0_rerun.json` | 0.5354, 31 of 41 | 0.5444, 30 of 41 | 0, 2 (optional) |
 | CUAD held-out micro F1 (different seed) | `evaluate_contracts.py` | | | 2 (optional) |
 | P0 and P1 defects closed | Phase 0 report (`PHASE_0_REPORT.md`) | 0 | 14 (6 P0 + 8 P1 items across Tasks 0.1–0.6) | 0 |
 | Mock-only tests replaced by real tests | Phase 0 report (`PHASE_0_REPORT.md`) | 0 | 2 files (`test_analytics_etl.py`, `test_data_quality.py` -> 4 SQLite integration tests) | 0 |
-| Explanation sentences linked to source (%) | Phase 1 eval | | | 1 |
-| Sentences verified / needs review / unverified (%) | statuses | | | 1 |
-| L1 fault detection rate (%) and false positives | `explain_faults.jsonl` | | | 1 |
-| Explanation latency p50 / p95 (s), by tier | `llm_call_logs` | | | 1 |
+| Explanation sentences linked to source (%) | Phase 1 eval (`run_phase1_eval.py` across 6 `test-documents/`) | — | 97.78% (`44/45` linked: `44` exact, `1` none in `safe-agreement-real.docx.docx`; `100.0%` on both scanned OCR PDFs) | 1 |
+| Sentences verified / needs review / unverified (%) | `phase1_acceptance.json` verdicts + clause statuses | — | Sentences: `55.6%` supported (`25/45`), `44.4%` unsupported (`20/45`). Live clause status (Gemini-only, `judge_tier="none"`): `0.0%` verified (`0/24`), `20.8%` needs_review (`5/24`), `79.2%` unverified (`19/24`); distinct-tier L2 `verified` flow verified under mocks | 1 |
+| L1 fault detection rate (%) and false positives | `explain_faults.jsonl` (`run_phase1_eval.py`) | — | `100.0%` (`12/12` seeded faults caught), `0.0%` false positives (`0/8` faithful controls) | 1 |
+| Explanation latency p50 / p95 (s), by tier | `run_phase1_eval.py` timing (`llm_call_logs` deferred to Phase 2) | — | Gemini (`n=22`): p50 `1.4396 s` / p95 `14.1971 s`; Rules fallback (`n=2`): p50 `3.7007 s` / p95 `3.7215 s` | 1 |
 | Recall@5, MRR, nDCG@10: dense baseline | `run_retrieval_eval.py` | | | 2 |
 | Recall@5, MRR, nDCG@10: best mode | `run_retrieval_eval.py` | | | 2 |
 | Abstention AUROC | `run_retrieval_eval.py` | | | 2 |
@@ -66,9 +75,12 @@ Last updated: 2026-12-03   Agent session: S2
   9. Add `backend/tests/test_api_rate_limiting.py`, `backend/tests/test_evaluate_contracts.py`, `backend/tests/test_upload.py`, and `backend/tests/test_document_process_pipeline.py` for Task 0.8 module-level `pytestmark = pytest.mark.slow` annotations (zero logic changes).
 
 ## Open questions for the owner
-- S1 (Phase 0) complete on `phase-0-stabilize`; awaiting owner `"approved S1"` sign-off before starting S2 (`phase-1-explanations`) and local owner execution of `cd frontend && npm run build`.
+- S2 (Phase 1) complete on `phase-1-explanations`; awaiting owner `"approved S2"` sign-off before starting S3 (`phase-2-retrieval-evals`) and local owner execution of `cd frontend && npm run build`.
 
 ## Discovered issues (out of scope)
 - Frontend `npm run build`: **not verified in agent environment** (`next/font/google` could not fetch `IBM Plex Sans` and `Newsreader` from `https://fonts.googleapis.com` in this proxy/offline environment during S0; owner will run locally).
 - `b2c3d4e5f6a7_analytics_star_schema_views_and_rls.py` `downgrade()` (`lines 328-339`) drops Postgres views and `documents.storage_path` only (does not drop the 7 analytics tables created if missing during `upgrade()`).
 - `"Sample contract text."` placeholder fallback also exists in `llm_service.py` (L725) and `compliance_service.py` (L91) in addition to `analysis.py` (L191, L297).
+- No local Postgres instance in the agent environment (`docker-compose.yml` has no Postgres container and `.env` `DATABASE_URL` targets remote Supabase); `c3d4e5f6a7b8` upgrade/downgrade tests ran on fresh temporary SQLite databases, while conditional Postgres RLS DDL matched `b2c3d4e5f6a7` statically.
+- Live L2 judge inactive in sandbox (`OLLAMA_BASE_URL` unreachable via local proxy and `ANTHROPIC_API_KEY` empty), leaving `judge_tier="none"` (`status` capped at `needs_review`) during live `run_phase1_eval.py`; distinct-tier L2 verification is tested with mocks.
+- Per-call token telemetry (`llm_call_logs`) is scoped to Phase 2 Task 2.1, so per-explanation token counts are not recorded yet.
