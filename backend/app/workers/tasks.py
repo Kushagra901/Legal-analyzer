@@ -9,6 +9,7 @@ import uuid
 from app.core.database import SessionLocal
 from app.models import (
     AuditLog,
+    AutomationRun,
     Clause,
     ComplianceCheck,
     Document,
@@ -23,6 +24,20 @@ from app.services.risk_service import RiskService
 from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
+PIPELINE_WORKFLOW_NAME = "Legal Analyzer Pipeline"
+
+
+def _clear_prior_analysis_rows(db, doc_id: uuid.UUID) -> None:
+    """
+    Delete prior clauses, risk flags, compliance checks, and legal citations
+    within the caller's open transaction so reruns never duplicate analysis rows.
+    """
+    clause_ids_subq = db.query(Clause.id).filter(Clause.document_id == doc_id)
+    db.query(RiskFlag).filter(RiskFlag.clause_id.in_(clause_ids_subq)).delete(synchronize_session=False)
+    db.query(Clause).filter(Clause.document_id == doc_id).delete(synchronize_session=False)
+    db.query(ComplianceCheck).filter(ComplianceCheck.document_id == doc_id).delete(synchronize_session=False)
+    db.query(LegalReference).filter(LegalReference.document_id == doc_id).delete(synchronize_session=False)
+    db.flush()
 
 
 def execute_document_analysis(document_id: str, trace_id: str | None = None):
@@ -42,6 +57,34 @@ def execute_document_analysis(document_id: str, trace_id: str | None = None):
             logger.error("Task error: Document not found", extra={"document_id": document_id, "trace_id": resolved_trace})
             return
 
+        existing_run = (
+            db.query(AutomationRun)
+            .filter(
+                AutomationRun.document_id == doc.id,
+                AutomationRun.workflow_name == PIPELINE_WORKFLOW_NAME,
+            )
+            .first()
+        )
+        if existing_run and existing_run.status == "running":
+            logger.info(
+                "Skipping concurrent dispatch; analysis pipeline already running",
+                extra={"document_id": document_id, "trace_id": resolved_trace},
+            )
+            return
+
+        if existing_run is None:
+            existing_run = AutomationRun(
+                id=uuid.uuid4(),
+                document_id=doc.id,
+                workflow_name=PIPELINE_WORKFLOW_NAME,
+                status="running",
+                retry_count=0,
+            )
+            db.add(existing_run)
+        else:
+            existing_run.status = "running"
+            existing_run.retry_count = (existing_run.retry_count or 0) + 1
+
         doc.status = "processing"
         db.commit()
 
@@ -59,8 +102,12 @@ def execute_document_analysis(document_id: str, trace_id: str | None = None):
         safety_score = risk_service.score_document_risk(analysis.get("clauses") or [])
         risk_level = risk_service.get_risk_level(safety_score)
 
-        # Run compliance audit
-        compliance_res = compliance_service.check_compliance(extracted_text, "standard_nda")
+        # Run compliance audit using auto-detected ruleset
+        detected_rule_set = compliance_service.detect_rule_set(extracted_text, doc.filename or "")
+        compliance_res = compliance_service.check_compliance(extracted_text, detected_rule_set)
+
+        # Clear any prior analysis rows atomically within this transaction before rewriting
+        _clear_prior_analysis_rows(db, doc.id)
 
         # Save clauses and risk flags
         for clause_data in (analysis.get("clauses") or []):
@@ -101,10 +148,10 @@ def execute_document_analysis(document_id: str, trace_id: str | None = None):
                 db.add(db_flag)
 
         # Save compliance audit record
-        compliance_rule_set = "standard_nda"
+        compliance_rule_set = detected_rule_set
         compliance_violations = []
         if isinstance(compliance_res, dict):
-            compliance_rule_set = compliance_res.get("rule_set", "standard_nda")
+            compliance_rule_set = compliance_res.get("rule_set", detected_rule_set)
             compliance_violations = compliance_res.get("violations") or []
         elif isinstance(compliance_res, list):
             compliance_violations = compliance_res
@@ -166,6 +213,7 @@ def execute_document_analysis(document_id: str, trace_id: str | None = None):
         doc.risk_level = risk_level
         doc.status = "completed"
         doc.error_message = None
+        existing_run.status = "completed"
         db.commit()
 
         # Run text chunking and 768-dim vector embedding generation once per document
@@ -187,10 +235,22 @@ def execute_document_analysis(document_id: str, trace_id: str | None = None):
         db.rollback()
         logger.exception("Error in analyze_document_task for %s: %s", document_id, e)
         try:
-            doc = db.query(Document).filter(Document.id == uuid.UUID(document_id)).first()
+            doc_uuid = uuid.UUID(document_id)
+            doc = db.query(Document).filter(Document.id == doc_uuid).first()
             if doc:
                 doc.status = "failed"
                 doc.error_message = "Document analysis failed. Please retry."
+            failed_run = (
+                db.query(AutomationRun)
+                .filter(
+                    AutomationRun.document_id == doc_uuid,
+                    AutomationRun.workflow_name == PIPELINE_WORKFLOW_NAME,
+                )
+                .first()
+            )
+            if failed_run:
+                failed_run.status = "failed"
+            if doc or failed_run:
                 db.commit()
         except Exception as inner_e:
             db.rollback()
