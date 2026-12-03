@@ -14,6 +14,7 @@ from app.api.v1.routers.documents.analysis import (
     run_report,
 )
 from app.api.v1.routers.documents.chat import router as chat_router
+from app.api.v1.routers.documents.comprehension import router as comprehension_router
 from app.api.v1.routers.documents.crud import (
     ensure_test_user_exists,
     trigger_n8n_webhook,
@@ -32,6 +33,7 @@ router.include_router(crud_router)
 router.include_router(analysis_router)
 router.include_router(review_router)
 router.include_router(chat_router)
+router.include_router(comprehension_router)
 
 __all__ = [
     "logger",
