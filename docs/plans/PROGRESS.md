@@ -1,14 +1,14 @@
 # Legal Analyzer v1.1 Progress
 
 Plan: docs/plans/LEGAL_ANALYZER_IMPLEMENTATION_PLAN_v1.1.md (copied to docs/plans/ from root)
-Last updated: 2026-12-03   Agent session: S1
+Last updated: 2026-12-03   Agent session: S2
 
 ## Stage status
 | Stage | Branch | Status (not started / in progress / done) | Owner approval (yes/no) | Report file |
 |---|---|---|---|---|
 | S0 verification | n/a (verified on fix/pre-deployment-security-and-ops-hardening @ 71ee9c1) | done | yes | S0_VERIFICATION_REPORT.md |
-| S1 Phase 0 | phase-0-stabilize | done (awaiting owner review) | | reports/PHASE_0_REPORT.md |
-| S2 Phase 1 | phase-1-explanations | not started | | reports/PHASE_1_REPORT.md |
+| S1 Phase 0 | phase-0-stabilize | done | yes | reports/PHASE_0_REPORT.md |
+| S2 Phase 1 | phase-1-explanations | in progress | | reports/PHASE_1_REPORT.md |
 | S3 Phase 2 | phase-2-retrieval-evals | not started | | reports/PHASE_2_REPORT.md |
 | S4 Phase 3 | phase-3-verification | not started | | reports/PHASE_3_REPORT.md |
 
