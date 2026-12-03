@@ -17,6 +17,8 @@ import uuid
 from unittest.mock import patch
 
 import pytest
+
+pytestmark = pytest.mark.slow
 from fastapi import Depends, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

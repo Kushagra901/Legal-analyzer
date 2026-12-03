@@ -6,6 +6,8 @@ Unit tests for the standalone CUAD contract evaluation script (scripts/evaluate_
 import os
 import sys
 
+import pytest
+
 # Ensure backend root is on sys.path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -17,6 +19,8 @@ from scripts.evaluate_contracts import (
     render_evaluation_table,
     run_evaluation,
 )
+
+pytestmark = pytest.mark.slow
 
 
 def test_load_cuad_dataset_mock():
