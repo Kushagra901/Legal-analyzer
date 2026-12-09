@@ -1,0 +1,80 @@
+name: Offline Retrieval Evals
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - 'phase-*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      run_live_faithfulness:
+        description: 'Run manual/nightly live LLM-judged evals (requires API key secrets)'
+        required: false
+        default: 'false'
+
+jobs:
+  offline-retrieval-eval:
+    name: Offline Cached Retrieval Eval Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'backend/requirements.txt'
+
+      - name: Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run Offline Retrieval Threshold Check (No API Keys)
+        run: |
+          cd backend
+          python -m evals.run_retrieval_eval \
+            --gold evals/fixtures/cuad_ci_5.jsonl \
+            --contracts-json evals/fixtures/cuad_ci_5_contracts.json \
+            --cache-file evals/fixtures/cuad_ci_5_embeddings.json \
+            --contracts 5 \
+            --chunking A \
+            --modes dense,bm25,hybrid \
+            --offline \
+            --thresholds evals/thresholds.yaml \
+            --output-json evals/reports/ci_offline_eval.json \
+            --output-md evals/reports/ci_offline_eval.md
+
+  manual-live-evals:
+    name: Manual Live Evals (workflow_dispatch only)
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_live_faithfulness == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'backend/requirements.txt'
+
+      - name: Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run Deterministic Phase 1 Fault Suite
+        run: |
+          cd backend
+          python -m evals.run_phase1_eval --skip-live

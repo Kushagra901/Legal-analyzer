@@ -155,30 +155,58 @@ class DiskEmbeddingCache:
                 seen_missing.add(key)
 
         if missing_pairs:
-            if offline:
+            if offline or not (embed_svc.api_key or settings.GEMINI_API_KEY):
                 if not allow_hash_fallback:
-                    raise RuntimeError(
+                    reason = (
                         f"Offline eval cache miss for {len(missing_pairs)} text(s) in {self.cache_path}."
+                        if offline
+                        else "GEMINI_API_KEY not configured for uncached embeddings (pass --offline)."
                     )
+                    raise RuntimeError(reason)
                 for key, txt in missing_pairs:
                     self.vectors[key] = embed_svc._generate_fallback_embedding(txt)
                     self.dirty = True
-            else:
-                if not (embed_svc.api_key or settings.GEMINI_API_KEY):
-                    if not allow_hash_fallback:
+                return [self.vectors[k] for k in keys]
+
+            batch_sz = max(1, min(20, embed_svc.batch_size))
+            delay_s = max(0.5, float(embed_svc.batch_delay))
+            for idx in range(0, len(missing_pairs), batch_sz):
+                batch_slice = missing_pairs[idx : idx + batch_sz]
+                batch_texts = [t for _, t in batch_slice]
+                if idx > 0 and delay_s > 0:
+                    time.sleep(delay_s)
+
+                computed: list[list[float]] | None = None
+                for cooldown_try in range(3):
+                    try:
+                        computed = embed_svc._call_gemini_batch_api(batch_texts)
+                        break
+                    except Exception as exc:
+                        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+                        if status_code == 429 and cooldown_try < 2:
+                            wait_secs = 65.0
+                            print(
+                                f"Gemini 429 rate-limit at batch {idx // batch_sz + 1}; cooling down {wait_secs:.0f}s...",
+                                file=sys.stderr,
+                            )
+                            time.sleep(wait_secs)
+                            continue
+                        self.save()
                         raise RuntimeError(
-                            "GEMINI_API_KEY not configured for uncached embeddings (pass --offline)."
-                        )
-                    for key, txt in missing_pairs:
-                        self.vectors[key] = embed_svc._generate_fallback_embedding(txt)
-                        self.dirty = True
-                else:
-                    missing_texts = [t for _, t in missing_pairs]
-                    computed = embed_svc.generate_embeddings_batch(missing_texts)
-                    for (key, _), vec in zip(missing_pairs, computed, strict=True):
-                        self.vectors[key] = [round(float(x), 6) for x in vec]
-                    self.dirty = True
+                            f"Live Gemini embedding failed ({type(exc).__name__}: {exc}); "
+                            "cached progress saved without writing hash fallback vectors."
+                        ) from exc
+
+                if not computed or len(computed) != len(batch_slice) or any(
+                    len(v) != embed_svc.embedding_dim for v in computed
+                ):
                     self.save()
+                    raise RuntimeError("Gemini embedding API returned malformed or incomplete vector batch.")
+
+                for (key, _), vec in zip(batch_slice, computed, strict=True):
+                    self.vectors[key] = [round(float(x), 6) for x in vec]
+                self.dirty = True
+                self.save()
 
         return [self.vectors[k] for k in keys]
 
@@ -546,7 +574,7 @@ def main() -> None:
         max_contracts=args.contracts,
     )
     cache = DiskEmbeddingCache(Path(args.cache_file))
-    embed_svc = EmbeddingService(batch_size=50, batch_delay=0.25)
+    embed_svc = EmbeddingService(batch_size=15, batch_delay=2.0)
 
     cuad_report = evaluate_dataset(
         items=items,

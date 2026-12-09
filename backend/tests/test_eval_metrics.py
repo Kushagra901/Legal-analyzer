@@ -19,6 +19,7 @@ from evals.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
+from evals.run_retrieval_eval import check_thresholds
 
 
 def test_is_chunk_hit_appendix_e_edge_cases():
@@ -105,3 +106,37 @@ def test_latency_percentiles_and_aggregate_eval_summary():
     assert summary["abstention"]["auroc"] == pytest.approx(1.0)
     assert summary["latency_ms"]["p50"] == pytest.approx(8.0)
     assert summary["latency_ms"]["p95"] == pytest.approx(12.0)
+
+
+def test_ci_thresholds_pass_and_fail_on_deliberate_regression(tmp_path):
+    """Offline CI threshold checker passes on baseline and fails on deliberate drop."""
+    thresholds_file = tmp_path / "thresholds.yaml"
+    thresholds_file.write_text(
+        'tolerance: 0.02\nchecks:\n  "A:dense":\n    min_recall_at_5: 0.60\n    min_mrr: 0.50\n    min_ndcg_at_10: 0.50\n    max_p95_ms: 250.0\n',
+        encoding="utf-8",
+    )
+    passing_report = {
+        "matrix": {
+            "A:dense": {
+                "recall_at_5": 0.61,
+                "mrr": 0.52,
+                "ndcg_at_10": 0.51,
+                "latency_ms": {"p95": 4.0},
+            }
+        }
+    }
+    assert check_thresholds(passing_report, thresholds_file) == []
+
+    regressed_report = {
+        "matrix": {
+            "A:dense": {
+                "recall_at_5": 0.45,
+                "mrr": 0.52,
+                "ndcg_at_10": 0.51,
+                "latency_ms": {"p95": 4.0},
+            }
+        }
+    }
+    failures = check_thresholds(regressed_report, thresholds_file)
+    assert len(failures) == 1
+    assert "recall_at_5" in failures[0]

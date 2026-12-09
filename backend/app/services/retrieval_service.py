@@ -26,6 +26,7 @@ VALID_RETRIEVAL_MODES = frozenset({"dense", "bm25", "hybrid", "hybrid_rerank"})
 TOKEN_REGEX = re.compile(r"[a-z0-9]+")
 
 _reranker_instances: dict[str, Any] = {}
+_reranker_warned_models: set[str] = set()
 
 
 @dataclass
@@ -206,10 +207,12 @@ def apply_cross_encoder_rerank(
         if len(scores_list) != len(candidates):
             raise ValueError("Reranker score count mismatch")
     except Exception as exc:
-        logger.warning(
-            "Cross-encoder reranker unavailable or failed (%s); failing open to hybrid results.",
-            type(exc).__name__,
-        )
+        if target_model not in _reranker_warned_models:
+            _reranker_warned_models.add(target_model)
+            logger.warning(
+                "Cross-encoder reranker unavailable or failed (%s); failing open to hybrid results.",
+                type(exc).__name__,
+            )
         return candidates[:k], False
 
     paired = []

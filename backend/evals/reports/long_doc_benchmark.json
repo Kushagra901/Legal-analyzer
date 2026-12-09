@@ -1,0 +1,84 @@
+{
+  "50_pages": {
+    "target_pages": 50,
+    "actual_chars": 156670,
+    "approx_pages": 52.2,
+    "chunks_count": 57,
+    "queries_count": 25,
+    "strategies": {
+      "S1": {
+        "strategy": "S1_whole_doc_prompt",
+        "fits_gemini_window": true,
+        "fits_ollama_num_ctx_4096": false,
+        "est_input_tokens_per_query": 39167,
+        "est_cost_usd_per_query_gemini": 0.00299753,
+        "recall_at_5_proxy": 1.0
+      },
+      "S2": {
+        "strategy": "S2_dense",
+        "rerank_active": false,
+        "recall_at_5": 0.24,
+        "mrr": 0.2133,
+        "ndcg_at_10": 0.1633,
+        "p50_ms": 11.6158,
+        "p95_ms": 14.4403,
+        "total_wall_ms": 291.05,
+        "avg_context_tokens_per_query": 3221,
+        "est_cost_usd_per_query_gemini": 0.00030157
+      },
+      "S3": {
+        "strategy": "S3_hybrid_rerank",
+        "rerank_active": false,
+        "recall_at_5": 0.3267,
+        "mrr": 0.1947,
+        "ndcg_at_10": 0.1752,
+        "p50_ms": 32.5793,
+        "p95_ms": 38.4574,
+        "total_wall_ms": 786.36,
+        "avg_context_tokens_per_query": 3934,
+        "est_cost_usd_per_query_gemini": 0.00035505
+      }
+    }
+  },
+  "100_pages": {
+    "target_pages": 100,
+    "actual_chars": 460527,
+    "approx_pages": 153.5,
+    "chunks_count": 156,
+    "queries_count": 25,
+    "strategies": {
+      "S1": {
+        "strategy": "S1_whole_doc_prompt",
+        "fits_gemini_window": true,
+        "fits_ollama_num_ctx_4096": false,
+        "est_input_tokens_per_query": 115131,
+        "est_cost_usd_per_query_gemini": 0.00869482,
+        "recall_at_5_proxy": 1.0
+      },
+      "S2": {
+        "strategy": "S2_dense",
+        "rerank_active": false,
+        "recall_at_5": 0.24,
+        "mrr": 0.1433,
+        "ndcg_at_10": 0.1369,
+        "p50_ms": 17.6634,
+        "p95_ms": 21.6335,
+        "total_wall_ms": 467.54,
+        "avg_context_tokens_per_query": 3419,
+        "est_cost_usd_per_query_gemini": 0.00031643
+      },
+      "S3": {
+        "strategy": "S3_hybrid_rerank",
+        "rerank_active": false,
+        "recall_at_5": 0.16,
+        "mrr": 0.12,
+        "ndcg_at_10": 0.1037,
+        "p50_ms": 55.4937,
+        "p95_ms": 61.6834,
+        "total_wall_ms": 1384.65,
+        "avg_context_tokens_per_query": 4055,
+        "est_cost_usd_per_query_gemini": 0.00036412
+      }
+    }
+  }
+}
