@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState, use } from "react";
+import React, { useCallback, useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiClient } from "@/lib/api";
+import { apiClient, type ClauseExplanation } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -12,10 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentChatDrawer } from "@/components/documents/document-chat-drawer";
 import { DealTermsMatrix } from "@/components/documents/deal-terms-matrix";
 import { RedlineWorkbench } from "@/components/documents/redline-workbench";
+import { PlainEnglishPanel, type HighlightSpanSelection } from "@/components/documents/plain-english-panel";
+import { OutlineRail } from "@/components/documents/outline-rail";
 
 interface ClauseItem {
+  id?: string;
   type: string;
   text: string;
+  severity?: string;
   risk_level?: string;
   explanation?: string;
 }
@@ -43,6 +47,7 @@ interface DocumentDetail {
       rule_set: string;
       violations: string[];
     }>;
+    compliance_violations?: string[];
     extracted_text?: string;
     original_text?: string;
     document_overview?: string;
@@ -68,6 +73,8 @@ export default function DocumentDetailPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedClauseText, setSelectedClauseText] = useState<string | null>(null);
+  const [selectedSpan, setSelectedSpan] = useState<HighlightSpanSelection | null>(null);
+  const [explanationsByClause, setExplanationsByClause] = useState<Record<string, ClauseExplanation>>({});
   const [escalated, setEscalated] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
 
@@ -76,6 +83,20 @@ export default function DocumentDetailPage({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"analysis" | "dealTerms" | "redlines" | "chat">("analysis");
+
+  const refreshExplanations = useCallback(async () => {
+    if (typeof apiClient.getDocumentExplanations !== "function") return;
+    try {
+      const resp = await apiClient.getDocumentExplanations(docId);
+      const map: Record<string, ClauseExplanation> = {};
+      for (const item of resp.items || []) {
+        map[item.clause_id] = item;
+      }
+      setExplanationsByClause(map);
+    } catch {
+      // Non-fatal: explanations can still be requested per clause
+    }
+  }, [docId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -91,6 +112,9 @@ export default function DocumentDetailPage({
         setDocument(data);
         if (data.status === "escalated" || data.status === "flagged") {
           setEscalated(true);
+        }
+        if (data.status === "completed") {
+          refreshExplanations();
         }
 
         // If summary or overview is not yet generated, trigger quick-summary for instant overview
@@ -138,7 +162,7 @@ export default function DocumentDetailPage({
         clearTimeout(pollTimer);
       }
     };
-  }, [docId]);
+  }, [docId, refreshExplanations]);
 
   const handleEscalate = async () => {
     setEscalateError(null);
@@ -267,7 +291,17 @@ export default function DocumentDetailPage({
   const analysis = document.analysis || {};
   const clauses = analysis.clauses || [];
   const citations = analysis.citations || [];
-  const compliance = analysis.compliance_checks || [];
+  const compliance =
+    analysis.compliance_checks && analysis.compliance_checks.length > 0
+      ? analysis.compliance_checks
+      : analysis.compliance_violations !== undefined
+      ? [
+          {
+            rule_set: "policy_compliance",
+            violations: analysis.compliance_violations,
+          },
+        ]
+      : [];
   const extractedText =
     document.extracted_text ||
     document.original_text ||
@@ -282,6 +316,7 @@ export default function DocumentDetailPage({
 
   const handleSelectSnippet = (snippetText: string) => {
     if (!snippetText) return;
+    setSelectedSpan(null);
     setSelectedClauseText(snippetText);
 
     // Find matching line in extractedText
@@ -301,6 +336,34 @@ export default function DocumentDetailPage({
         targetElem.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     }
+  };
+
+  const handleHighlightSpan = (span: HighlightSpanSelection | null) => {
+    setSelectedSpan(span);
+    if (!span) {
+      return;
+    }
+    setSelectedClauseText(span.quote);
+    if (!extractedText) {
+      return;
+    }
+    if (span.start !== null && span.end !== null) {
+      let cursor = 0;
+      const lines = extractedText.split("\n");
+      const matchingIdx = lines.findIndex((line) => {
+        const lineStart = cursor;
+        const lineEnd = lineStart + line.length;
+        cursor = lineEnd + 1;
+        return span.end! > lineStart && span.start! < lineEnd;
+      });
+      if (matchingIdx !== -1) {
+        const targetElem =
+          typeof window !== "undefined" ? window.document.getElementById(`doc-line-${matchingIdx}`) : null;
+        targetElem?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    handleSelectSnippet(span.quote);
   };
 
   return (
@@ -474,36 +537,69 @@ export default function DocumentDetailPage({
                   </div>
                 </div>
               ) : extractedText ? (
-                extractedText.split("\n").map((line, idx) => {
-                  const cleanLine = line.trim().toLowerCase();
-                  const cleanSelected = (selectedClauseText || "").trim().toLowerCase();
-                  const isSelected = Boolean(
-                    cleanSelected &&
-                    cleanLine.length > 0 &&
-                    (
-                      cleanLine.includes(cleanSelected.slice(0, 30)) ||
-                      cleanSelected.includes(cleanLine)
-                    )
-                  );
-                  return (
-                    <div
-                      key={idx}
-                      id={`doc-line-${idx}`}
-                      className={`flex items-start space-x-3 p-1 rounded-none transition-colors duration-150 ${
-                        isSelected
-                          ? "bg-[#fef3c7] text-[#92400e] border-l-2 border-[#d97706] font-semibold"
-                          : "hover:bg-[var(--bg-surface)] text-[var(--text-main)]"
-                      }`}
-                    >
-                      <span className="text-[10px] text-[var(--text-muted)] select-none w-8 text-right shrink-0">
-                        {idx + 1}
-                      </span>
-                      <span className="flex-1 whitespace-pre-wrap select-text">
-                        {line}
-                      </span>
-                    </div>
-                  );
-                })
+                (() => {
+                  let offsetCursor = 0;
+                  return extractedText.split("\n").map((line, idx) => {
+                    const lineStart = offsetCursor;
+                    const lineEnd = lineStart + line.length;
+                    offsetCursor = lineEnd + 1;
+
+                    const hasExactRange =
+                      selectedSpan !== null &&
+                      selectedSpan.start !== null &&
+                      selectedSpan.end !== null &&
+                      selectedSpan.end > lineStart &&
+                      selectedSpan.start < lineEnd;
+
+                    const cleanLine = line.trim().toLowerCase();
+                    const cleanSelected = (selectedClauseText || "").trim().toLowerCase();
+                    const isSelected =
+                      hasExactRange ||
+                      Boolean(
+                        !selectedSpan?.start &&
+                          cleanSelected &&
+                          cleanLine.length > 0 &&
+                          (cleanLine.includes(cleanSelected.slice(0, 30)) || cleanSelected.includes(cleanLine))
+                      );
+
+                    let renderedLine: React.ReactNode = line;
+                    if (hasExactRange && selectedSpan?.start !== null && selectedSpan?.end !== null) {
+                      const localStart = Math.max(0, selectedSpan.start - lineStart);
+                      const localEnd = Math.min(line.length, selectedSpan.end - lineStart);
+                      renderedLine = (
+                        <>
+                          {line.slice(0, localStart)}
+                          <mark
+                            data-testid="pane-1-span-highlight"
+                            className="bg-[var(--highlight-clause)] text-[var(--text-main)] px-0.5 font-semibold"
+                          >
+                            {line.slice(localStart, localEnd)}
+                          </mark>
+                          {line.slice(localEnd)}
+                        </>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={idx}
+                        id={`doc-line-${idx}`}
+                        className={`flex items-start space-x-3 p-1 rounded-none transition-colors duration-150 ${
+                          isSelected
+                            ? "bg-[var(--highlight-clause)]/60 text-[var(--text-main)] border-l-2 border-[var(--accent-primary)] font-semibold"
+                            : "hover:bg-[var(--bg-surface)] text-[var(--text-main)]"
+                        }`}
+                      >
+                        <span className="text-[10px] text-[var(--text-muted)] select-none w-8 text-right shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="flex-1 whitespace-pre-wrap select-text">
+                          {renderedLine}
+                        </span>
+                      </div>
+                    );
+                  });
+                })()
               ) : (
                 <div className="py-12 text-center text-xs text-[var(--text-muted)]">
                   Extracted contract text unavailable.
@@ -539,6 +635,19 @@ export default function DocumentDetailPage({
               </CardContent>
             </Card>
 
+            {/* Guided Reading Outline & Batch Simplification */}
+            {!isProcessing && (
+              <OutlineRail
+                documentId={docId}
+                onSelectClause={(clauseId) => {
+                  const target =
+                    typeof window !== "undefined" ? window.document.getElementById(`clause-${clauseId}`) : null;
+                  target?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }}
+                onBatchCompleted={refreshExplanations}
+              />
+            )}
+
             {/* Identified Clauses List */}
             <Card>
               <CardHeader className="py-3 px-4">
@@ -551,10 +660,16 @@ export default function DocumentDetailPage({
                   <p className="text-xs text-[var(--text-muted)]">No distinct clauses parsed yet.</p>
                 ) : (
                   clauses.map((c, i) => {
-                    const level = (c.risk_level?.toLowerCase() || "low") as "low" | "medium" | "high";
+                    const rawLevel = (c.severity || c.risk_level || "low").toLowerCase();
+                    const level = (
+                      rawLevel === "high" || rawLevel === "medium" || rawLevel === "low"
+                        ? rawLevel
+                        : "low"
+                    ) as "low" | "medium" | "high";
                     return (
                       <div
-                        key={i}
+                        key={c.id || i}
+                        id={c.id ? `clause-${c.id}` : undefined}
                         onClick={() => handleSelectSnippet(c.text)}
                         className="cursor-pointer"
                       >
@@ -568,6 +683,19 @@ export default function DocumentDetailPage({
                             <strong>Risk Rationale:</strong> {c.explanation}
                           </p>
                         )}
+                        <PlainEnglishPanel
+                          documentId={docId}
+                          clauseId={c.id}
+                          clauseText={c.text}
+                          initialExplanation={c.id ? explanationsByClause[c.id] || null : null}
+                          onHighlightSpan={handleHighlightSpan}
+                          onExplanationLoaded={(exp) =>
+                            setExplanationsByClause((prev) => ({
+                              ...prev,
+                              [exp.clause_id]: exp,
+                            }))
+                          }
+                        />
                       </div>
                     );
                   })

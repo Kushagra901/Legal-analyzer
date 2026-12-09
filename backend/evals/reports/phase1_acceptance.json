@@ -1,0 +1,109 @@
+{
+  "l1_fault_benchmark": {
+    "dataset": "evals\\datasets\\explain_faults.jsonl",
+    "faults_total": 12,
+    "faults_caught": 12,
+    "detection_rate_pct": 100.0,
+    "controls_total": 8,
+    "false_positives": 0,
+    "false_positive_rate_pct": 0.0,
+    "failures": []
+  },
+  "test_documents_acceptance": {
+    "documents_count": 6,
+    "clauses_evaluated": 24,
+    "sentences_total": 45,
+    "sentences_linked": 44,
+    "link_rate_pct": 97.78,
+    "link_method_breakdown": {
+      "exact": 44,
+      "none": 1
+    },
+    "clause_status_counts": {
+      "unverified": 19,
+      "needs_review": 5
+    },
+    "sentence_verdict_counts": {
+      "supported": 25,
+      "unsupported": 20
+    },
+    "generator_tier_counts": {
+      "gemini": 22,
+      "rules": 2
+    },
+    "judge_tier_counts": {
+      "none": 24
+    },
+    "l1_l2_comparable_sentences": 0,
+    "l1_l2_disagreements": 0,
+    "l1_l2_disagreement_rate_pct": 0.0,
+    "latency_by_tier": {
+      "gemini": {
+        "count": 22,
+        "p50_seconds": 1.4396,
+        "p95_seconds": 14.1971
+      },
+      "rules": {
+        "count": 2,
+        "p50_seconds": 3.7007,
+        "p95_seconds": 3.7215
+      }
+    },
+    "per_document": [
+      {
+        "filename": "safe-agreement-real.docx.docx",
+        "ocr_method": "native",
+        "text_chars": 22358,
+        "clauses_evaluated": 3,
+        "sentences": 6,
+        "linked_sentences": 5,
+        "link_rate_pct": 83.33
+      },
+      {
+        "filename": "sample-contract.docx",
+        "ocr_method": "native",
+        "text_chars": 479,
+        "clauses_evaluated": 5,
+        "sentences": 6,
+        "linked_sentences": 6,
+        "link_rate_pct": 100.0
+      },
+      {
+        "filename": "sample-franchise-agreement-scanned.pdf",
+        "ocr_method": "ocr",
+        "text_chars": 2464,
+        "clauses_evaluated": 4,
+        "sentences": 10,
+        "linked_sentences": 10,
+        "link_rate_pct": 100.0
+      },
+      {
+        "filename": "sample-lease-agreement-test-document.pdf",
+        "ocr_method": "native",
+        "text_chars": 2224,
+        "clauses_evaluated": 4,
+        "sentences": 10,
+        "linked_sentences": 10,
+        "link_rate_pct": 100.0
+      },
+      {
+        "filename": "sample-nda-scanned-test-document.pdf",
+        "ocr_method": "ocr",
+        "text_chars": 3123,
+        "clauses_evaluated": 4,
+        "sentences": 7,
+        "linked_sentences": 7,
+        "link_rate_pct": 100.0
+      },
+      {
+        "filename": "sample-nda-test-document.pdf",
+        "ocr_method": "native",
+        "text_chars": 3219,
+        "clauses_evaluated": 4,
+        "sentences": 6,
+        "linked_sentences": 6,
+        "link_rate_pct": 100.0
+      }
+    ]
+  }
+}

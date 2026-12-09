@@ -5,6 +5,18 @@
  */
 
 import { createClient as createBrowserSupabase } from "@/lib/supabase/client";
+import type {
+  ClauseExplanation,
+  DocumentExplanationsResponse,
+  DocumentOutlineResponse,
+  DocumentReadabilityResponse,
+  ExplanationFeedbackRequest,
+  ExplanationFeedbackResponse,
+  SimplifyStatusResponse,
+  SimplifyTriggerResponse,
+} from "./types-comprehension";
+
+export * from "./types-comprehension";
 
 export interface DocumentListItemResponse {
   document_id: string;
@@ -37,6 +49,9 @@ export interface ClauseResponse {
   risk_level?: string;
   severity?: string;
   explanation?: string;
+  start_char?: number | null;
+  end_char?: number | null;
+  offset_confidence?: string | null;
 }
 
 
@@ -55,6 +70,7 @@ export interface AnalysisDetailResponse {
     rule_set: string;
     violations: string[];
   }>;
+  compliance_violations?: string[];
   extracted_text?: string;
   original_text?: string;
   document_overview?: string;
@@ -99,6 +115,7 @@ export interface ReportResponse {
     rule_set: string;
     violations: string[];
   }>;
+  compliance_violations?: string[];
   generated_at?: string;
 }
 
@@ -138,10 +155,14 @@ export interface ClauseReviewResponse {
 }
 
 export interface ChatCitationResponse {
-  clause_id?: string;
+  clause_id?: string | null;
   clause_type: string;
   snippet: string;
-  section_reference?: string;
+  section_reference?: string | null;
+  chunk_id?: string | null;
+  verdict?: "verified" | "weak" | "unsupported" | null;
+  support_score?: number | null;
+  dropped?: boolean | null;
 }
 
 export interface SourceChunk {
@@ -157,6 +178,7 @@ export interface ChatMessageResponse {
   citations: ChatCitationResponse[];
   confidence: string;
   disclaimer: string;
+  grounding_score?: number | null;
 }
 
 export interface ChatHistoryItem {
@@ -164,7 +186,8 @@ export interface ChatHistoryItem {
   role: "user" | "assistant";
   content: string;
   citations: ChatCitationResponse[];
-  confidence?: string;
+  confidence?: string | null;
+  grounding_score?: number | null;
   created_at: string;
 }
 
@@ -283,29 +306,6 @@ const getDocument = async (id: string): Promise<DocumentResponse> => {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || "Failed to fetch document analysis.");
-  }
-  return res.json();
-};
-
-const updateClause = async (
-  documentId: string,
-  clauseId: string,
-  payload: { action?: string; clause_text?: string; risk_level?: string }
-): Promise<AnalysisStatusResponse> => {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE_URL}/api/v1/documents/${documentId}/audit`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      action: payload.action || `Updated clause ${clauseId}: ${payload.clause_text || ""}`,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to update clause.");
   }
   return res.json();
 };
@@ -456,13 +456,158 @@ const getQuickSummary = async (documentId: string): Promise<QuickSummaryResponse
   return res.json();
 };
 
+const explainClause = async (
+  documentId: string,
+  clauseId: string,
+  language = "en",
+  force = false
+): Promise<ClauseExplanation> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language, force: String(force) });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/clauses/${clauseId}/explain?${params.toString()}`,
+    { method: "POST", headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to generate plain-English explanation.");
+  }
+  return res.json();
+};
+
+const getClauseExplanation = async (
+  documentId: string,
+  clauseId: string,
+  language = "en"
+): Promise<ClauseExplanation> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/clauses/${clauseId}/explanation?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load clause explanation.");
+  }
+  return res.json();
+};
+
+const getDocumentExplanations = async (
+  documentId: string,
+  language = "en"
+): Promise<DocumentExplanationsResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/explanations?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load document explanations.");
+  }
+  return res.json();
+};
+
+const triggerSimplifyDocument = async (
+  documentId: string,
+  language = "en",
+  force = false
+): Promise<SimplifyTriggerResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language, force: String(force) });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/simplify?${params.toString()}`,
+    { method: "POST", headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to queue document simplification.");
+  }
+  return res.json();
+};
+
+const getSimplifyStatus = async (
+  documentId: string,
+  language = "en"
+): Promise<SimplifyStatusResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/simplify/status?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to read simplification progress.");
+  }
+  return res.json();
+};
+
+const submitExplanationFeedback = async (
+  documentId: string,
+  clauseId: string,
+  payload: ExplanationFeedbackRequest,
+  language = "en"
+): Promise<ExplanationFeedbackResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/clauses/${clauseId}/explanation/feedback?${params.toString()}`,
+    {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to record explanation feedback.");
+  }
+  return res.json();
+};
+
+const getDocumentOutline = async (
+  documentId: string,
+  language = "en"
+): Promise<DocumentOutlineResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/outline?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load guided-reading outline.");
+  }
+  return res.json();
+};
+
+const getDocumentReadability = async (
+  documentId: string,
+  language = "en"
+): Promise<DocumentReadabilityResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/readability?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load readability summary.");
+  }
+  return res.json();
+};
+
 export const apiClient = {
   getDocuments,
   fetchDocuments: getDocuments,
   uploadDocument,
   getDocument,
   fetchDocument: getDocument,
-  updateClause,
   createOrUpdateClauseReview,
   getDocumentReviews,
   escalateDocument,
@@ -475,6 +620,14 @@ export const apiClient = {
   getDocumentChatHistory,
   getDeepExtraction,
   getQuickSummary,
+  explainClause,
+  getClauseExplanation,
+  getDocumentExplanations,
+  triggerSimplifyDocument,
+  getSimplifyStatus,
+  submitExplanationFeedback,
+  getDocumentOutline,
+  getDocumentReadability,
 };
 
 

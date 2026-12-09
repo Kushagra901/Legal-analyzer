@@ -1,0 +1,3 @@
+# Optional heavy ML dependencies (cross-encoder reranker and local NLI models).
+# Kept out of default backend/requirements.txt; code imports lazily and fails open.
+sentence-transformers>=2.6.0,<4.0.0

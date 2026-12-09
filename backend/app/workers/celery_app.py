@@ -11,7 +11,7 @@ celery_app = Celery(
     "legal_analyzer_workers",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.REDIS_URL,
-    include=["app.workers.tasks"]
+    include=["app.workers.tasks", "app.workers.comprehension_tasks"],
 )
 
 celery_app.conf.update(

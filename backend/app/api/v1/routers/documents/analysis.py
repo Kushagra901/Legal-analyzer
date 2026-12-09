@@ -165,14 +165,14 @@ def run_ocr(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ) -> AnalysisStatusResponse:
-    """Run OCR extraction status verification."""
-    doc = get_accessible_document(db, document_id, current_user)
-    return AnalysisStatusResponse(
-        status="ocr_completed",
-        document_id=document_id,
-        filename=doc.filename,
-        safety_score=doc.safety_score,
-        risk_level=doc.risk_level
+    """Explicitly reject unimplemented standalone /ocr stub endpoint with 501."""
+    get_accessible_document(db, document_id, current_user)
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail=(
+            "Standalone OCR endpoint is not implemented. "
+            "Upload via POST /api/v1/documents or run POST /api/v1/documents/{document_id}/process."
+        ),
     )
 
 
@@ -188,7 +188,12 @@ def run_analysis(
     doc = get_accessible_document(db, document_id, current_user)
 
     extracted_text_obj = db.query(ExtractedText).filter(ExtractedText.document_id == doc.id).first()
-    extracted_text = extracted_text_obj.content if extracted_text_obj else "Sample contract text."
+    extracted_text = extracted_text_obj.content if (extracted_text_obj and extracted_text_obj.content) else ""
+    if not extracted_text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Document has no extracted text available for analysis.",
+        )
 
     from app.api.v1.routers import documents
     llm_cls = getattr(documents, "LLMService", LLMService)
@@ -293,8 +298,11 @@ def run_agent_analysis(
 
     extracted_text_obj = db.query(ExtractedText).filter(ExtractedText.document_id == doc.id).first()
     extracted_text = extracted_text_obj.content if extracted_text_obj and extracted_text_obj.content else ""
-    if not extracted_text:
-        extracted_text = "Sample contract text."
+    if not extracted_text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Document has no extracted text available for analysis.",
+        )
 
     ollama_healthy = OllamaService.check_health()
 

@@ -27,5 +27,9 @@ sentry-sdk[fastapi]>=2.0.0,<3.0.0
 reportlab>=4.0.0,<6.0.0
 pgvector>=0.2.5,<1.0.0
 alembic>=1.13.0,<2.0.0
+rapidfuzz==3.14.7
+rank-bm25==0.2.2
+textstat==0.7.13
+PyYAML==6.0.4
 # Optional Spark/Kafka/SQL-Server analytics connectors live in requirements-analytics.txt
 

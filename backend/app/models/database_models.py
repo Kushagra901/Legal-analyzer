@@ -195,6 +195,9 @@ class Clause(Base):
     embedding = Column(VectorType(768), nullable=True)
     confidence_score: float = Column(Float, nullable=True)
     category: str = Column(String(255), nullable=True)
+    start_char: int | None = Column(Integer, nullable=True)
+    end_char: int | None = Column(Integer, nullable=True)
+    offset_confidence: str | None = Column(String(16), nullable=True)
     updated_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -203,6 +206,7 @@ class Clause(Base):
     )
 
     risk_flags = relationship("RiskFlag", back_populates="clause", cascade="all, delete-orphan", lazy="selectin")
+    explanations = relationship("ClauseExplanation", back_populates="clause", cascade="all, delete-orphan")
 
 
 class RiskFlag(Base):
@@ -338,6 +342,7 @@ class ChatMessage(Base):
     content: str = Column(Text, nullable=False)
     citations = Column(JSON, default=list)
     confidence: str = Column(String(10), default="MEDIUM")
+    grounding_score: float | None = Column(Float, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -358,4 +363,101 @@ class DeepExtraction(Base):
     executive_summary: str = Column(Text, nullable=True)
     confidence: str = Column(String(10), default="MEDIUM")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ClauseExplanation(Base):
+    """
+    SQLAlchemy model representing the clause_explanations table.
+    Stores source-linked plain-English clause explanations and faithfulness verdicts.
+    """
+    __tablename__ = "clause_explanations"
+
+    __table_args__ = (
+        UniqueConstraint("clause_id", "language", name="uq_clause_explanations_clause_language"),
+    )
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    document_id = Column(GUID, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    clause_id = Column(GUID, ForeignKey("clauses.id", ondelete="CASCADE"), nullable=False, index=True)
+    language: str = Column(String(16), nullable=False, default="en")
+    explanation_text: str = Column(Text, nullable=False)
+    sentences = Column(JSON, nullable=False, default=list)
+    glossary = Column(JSON, nullable=False, default=list)
+    faithfulness_score: float = Column(Float, nullable=False, default=0.0)
+    faithfulness_status: str = Column(String(16), nullable=False, default="unverified")
+    generator_tier: str = Column(String(16), nullable=False)
+    judge_tier: str | None = Column(String(16), nullable=True)
+    source_hash: str = Column(String(64), nullable=False, index=True)
+    reading_grade_source: float | None = Column(Float, nullable=True)
+    reading_grade_explained: float | None = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    clause = relationship("Clause", back_populates="explanations")
+    feedback_items = relationship(
+        "ExplanationFeedback",
+        back_populates="explanation",
+        cascade="all, delete-orphan",
+    )
+
+
+class ExplanationFeedback(Base):
+    """
+    SQLAlchemy model representing the explanation_feedback table.
+    Records user clarity feedback on a generated clause explanation.
+    """
+    __tablename__ = "explanation_feedback"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    explanation_id = Column(
+        GUID,
+        ForeignKey("clause_explanations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(GUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    helpful: bool = Column(Boolean, nullable=False)
+    comment: str | None = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    explanation = relationship("ClauseExplanation", back_populates="feedback_items")
+
+
+class LLMCallLog(Base):
+    """
+    SQLAlchemy model representing the llm_call_logs table.
+    Stores anonymized per-call LLM telemetry (never prompts or document text).
+    """
+    __tablename__ = "llm_call_logs"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    request_id: str | None = Column(String(128), nullable=True, index=True)
+    document_id = Column(
+        GUID,
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    user_id = Column(
+        GUID,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    task: str = Column(String(64), nullable=False)
+    tier_used: str = Column(String(32), nullable=False, index=True)
+    fallback_depth: int = Column(Integer, nullable=False, default=0)
+    attempted_tiers = Column(JSON, nullable=False, default=list)
+    latency_ms: int = Column(Integer, nullable=False, default=0)
+    input_tokens: int = Column(Integer, nullable=False, default=0)
+    output_tokens: int = Column(Integer, nullable=False, default=0)
+    est_cost_usd: float | None = Column(Float, nullable=True)
+    success: bool = Column(Boolean, nullable=False, default=True)
+    error_type: str | None = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 

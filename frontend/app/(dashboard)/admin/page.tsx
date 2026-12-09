@@ -74,18 +74,17 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-main)] font-sans">
-      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-8 py-4 flex justify-between items-center">
+    <div className="text-[var(--text-main)] font-sans space-y-6">
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
         <div className="flex items-center space-x-3">
           <Link href="/dashboard" className="text-xs text-[var(--text-muted)] hover:underline uppercase tracking-wider font-semibold">
             &larr; Dashboard
           </Link>
-          <h1 className="font-serif text-xl font-bold text-[var(--accent-primary)]">System Administration</h1>
+          <h1 className="font-serif text-2xl font-bold text-[var(--accent-primary)]">System Administration</h1>
         </div>
-      </header>
+      </div>
 
-      <main className="max-w-7xl mx-auto p-8 space-y-8">
-        <section className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 rounded-none">
+      <section className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 rounded-none">
           <h2 className="font-serif text-lg text-[var(--accent-primary)] font-bold mb-2">Audit Logs</h2>
           <p className="text-xs text-[var(--text-muted)] mb-6">
             Review history logs, uploads, and critical administrative activities on documents.
@@ -148,8 +147,7 @@ export default function AdminPage() {
               </TableBody>
             </Table>
           )}
-        </section>
-      </main>
+      </section>
     </div>
   );
 }

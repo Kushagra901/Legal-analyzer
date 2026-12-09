@@ -1,0 +1,12 @@
+# 2-Minute Guided Walkthrough & Demo Script
+
+> **Pre-demo privacy checklist:** Use only synthetic contracts from `test-documents/` (for example `sample-nda-test-document.pdf` or `sample-contract.docx`). Never expose API keys or `.env` files on screen.  
+> **Optional live chat verification setup:** To demonstrate dropped citations live (`Step 6`), launch the backend with `CITATION_VERIFY_ENABLED=true`. All other flags can remain at defaults.
+
+| Time | Screen / Feature | Step & What to Show |
+|---|---|---|
+| **0:00 – 0:20** | **Upload & Analyze** (`/dashboard`) | Upload `test-documents/sample-nda-test-document.pdf`. Point out that the non-legal-advice notice is visible immediately and analysis runs synchronously via structured JSON extraction. |
+| **0:20 – 0:40** | **Guided-Reading Outline** (`/documents/[id]`) | Open the Document View and click **Reading Outline** to show section groups sorted by order, estimated reading minutes, highest risk severity, and explanation verification status (`none` -> `needs_review` / `verified`). Click a section to jump straight to that clause. |
+| **0:40 – 1:05** | **Explain Clause & Source Highlight** (`PlainEnglishPanel`) | Click **Explain** on a clause (e.g., Termination or Confidentiality). Show the **Flesch-Kincaid reading grade drop** (*"Reading grade X to Y (approximate automated formulas; English only)"*), then hover/click a sentence in the explanation to watch the **exact source span highlight in yellow inside Pane 1**. |
+| **1:05 – 1:25** | **Safe `unverified` Behavior** | Select a clause whose explanation is marked `unverified` (for instance, rules fallback or judge-rejected discrepancy). Show that **the unverified plain-English paraphrase is hidden behind "Review the original text first"** until the reviewer explicitly clicks **Show unverified explanation**. |
+| **1:25 – 2:00** | **Grounded Q&A & Dropped Citations** (`DocumentChatDrawer`) | Ask *"What is the notice period for termination?"* to show the **Verified** / **Partial support** citation pills, click-to-highlight in the contract text, and plain-text **"Grounding: X of Y claims supported"**. Then test an ungrounded or off-document prompt (`"What is the SaaS monthly subscription fee?"`) with `CITATION_VERIFY_ENABLED=true` to demonstrate that unsupported draft claims/citations are dropped from the response (`dropped: true` retained in audit storage) and replaced cleanly with `"I can't find that in this document"`. |

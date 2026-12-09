@@ -114,6 +114,11 @@ class ClauseResponse(BaseModel):
         default=None, description="CUAD 41 standard clause category classification"
     )
     confidence_score: float | None = Field(default=None, description="Model confidence score for clause extraction")
+    start_char: int | None = Field(default=None, description="Start character offset in extracted_text.content")
+    end_char: int | None = Field(default=None, description="End character offset in extracted_text.content")
+    offset_confidence: str | None = Field(
+        default=None, description="Source span resolution method: exact, normalized, fuzzy, or unknown"
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -166,6 +171,8 @@ class DocumentListItemResponse(BaseModel):
     filename: str = Field(..., description="Original filename")
     status: str = Field(..., description="Processing status")
     uploaded_at: str | None = Field(default=None, description="ISO 8601 upload timestamp")
+    safety_score: int | None = Field(default=None, description="Calculated safety score from 0 to 100")
+    risk_level: str | None = Field(default=None, description="Overall document risk level: LOW, MEDIUM, or HIGH")
 
 
 DocumentListResponse = list[DocumentListItemResponse]
@@ -296,6 +303,10 @@ class ChatCitationResponse(BaseModel):
     clause_type: str = Field(..., description="Type/category of the cited clause")
     snippet: str = Field(..., description="Relevant text excerpt from the clause")
     section_reference: str | None = Field(default=None, description="Section number reference (e.g. Section 8.2)")
+    chunk_id: str | None = Field(default=None, description="UUID of the cited document chunk when verified")
+    verdict: str | None = Field(default=None, description="Citation verification verdict: verified, weak, or unsupported")
+    support_score: float | None = Field(default=None, description="Citation support score in [0.0, 1.0]")
+    dropped: bool | None = Field(default=None, description="True if citation was filtered from display")
 
 
 class ChatResponse(BaseModel):
@@ -305,6 +316,7 @@ class ChatResponse(BaseModel):
     citations: list[ChatCitationResponse] = Field(default_factory=list, description="Clause citations supporting the answer")
     confidence: str = Field(default="MEDIUM", description="Answer confidence: HIGH, MEDIUM, or LOW")
     disclaimer: str = Field(default="This AI response assists document review and is not legal advice.", description="Legal disclaimer")
+    grounding_score: float | None = Field(default=None, description="Share of answer claims backed by at least one verified citation")
 
 
 class ChatHistoryItemResponse(BaseModel):
@@ -314,6 +326,7 @@ class ChatHistoryItemResponse(BaseModel):
     content: str = Field(..., description="Message text content")
     citations: list[ChatCitationResponse] = Field(default_factory=list, description="Citations if assistant message")
     confidence: str | None = Field(default=None, description="Confidence level if assistant message")
+    grounding_score: float | None = Field(default=None, description="Grounding score if assistant message")
     created_at: str = Field(..., description="ISO 8601 timestamp")
 
 
@@ -401,3 +414,124 @@ class ProcessPipelineResponse(BaseModel):
     """Document pipeline processing response schema."""
     document_id: str = Field(..., description="UUID of the processed document")
     status: str = Field(..., description="Processing status of the pipeline")
+
+
+class ExplanationSentenceResponse(BaseModel):
+    """Single source-linked plain-English sentence inside a clause explanation."""
+    idx: int = Field(..., description="Zero-based sentence index")
+    text: str = Field(..., description="Plain-English explanation sentence")
+    source_quote: str = Field(..., description="Verbatim quote copied from the source clause")
+    source_start: int | None = Field(default=None, description="Start char offset in extracted_text.content")
+    source_end: int | None = Field(default=None, description="End char offset in extracted_text.content")
+    link_method: str = Field(..., description="Span match method: exact, normalized, fuzzy, or none")
+    faithfulness: str = Field(..., description="Sentence verdict: supported, partial, or unsupported")
+    issues: list[str] = Field(default_factory=list, description="Detected verification issues")
+
+
+class GlossaryItemResponse(BaseModel):
+    """Plain-English definition for a legal term found in a clause."""
+    term: str = Field(..., description="Legal term")
+    meaning: str = Field(..., description="Short plain-English definition")
+
+
+class ClauseExplanationResponse(BaseModel):
+    """Source-linked plain-English clause explanation and faithfulness evaluation."""
+    explanation_id: str = Field(..., description="Explanation UUID")
+    document_id: str = Field(..., description="Parent document UUID")
+    clause_id: str = Field(..., description="Parent clause UUID")
+    language: str = Field(default="en", description="Explanation language code")
+    explanation_text: str = Field(..., description="Combined plain-English explanation text")
+    sentences: list[ExplanationSentenceResponse] = Field(default_factory=list)
+    glossary: list[GlossaryItemResponse] = Field(default_factory=list)
+    faithfulness_score: float = Field(..., description="Faithfulness score in [0.0, 1.0]")
+    faithfulness_status: str = Field(..., description="verified, needs_review, or unverified")
+    generator_tier: str = Field(..., description="claude, gemini, ollama, or rules")
+    judge_tier: str | None = Field(default=None, description="claude, gemini, ollama, or null")
+    reading_grade_source: float | None = Field(default=None)
+    reading_grade_explained: float | None = Field(default=None)
+    cached: bool = Field(default=False, description="True when served from source_hash cache")
+    disclaimer: str = Field(
+        default="This analysis assists document review and is not legal advice.",
+        description="Mandatory non-legal-advice disclaimer",
+    )
+    created_at: str = Field(..., description="ISO 8601 UTC timestamp")
+
+
+class DocumentExplanationsResponse(BaseModel):
+    """Collection of plain-English clause explanations for a document."""
+    document_id: str = Field(..., description="Document UUID")
+    language: str = Field(default="en", description="Explanation language code")
+    items: list[ClauseExplanationResponse] = Field(default_factory=list)
+
+
+class SimplifyTriggerResponse(BaseModel):
+    """Response for triggering asynchronous document clause simplification."""
+    task_id: str = Field(..., description="Background task identifier")
+    state: str = Field(..., description="queued")
+    total: int = Field(..., description="Number of target clauses queued for simplification")
+
+
+class SimplifyStatusResponse(BaseModel):
+    """Progress status for asynchronous document clause simplification."""
+    state: str = Field(..., description="idle, queued, running, completed, or failed")
+    done: int = Field(..., description="Number of target clauses processed")
+    total: int = Field(..., description="Total target clauses in batch")
+
+
+class ExplanationFeedbackRequest(BaseModel):
+    """User clarity feedback payload for a clause explanation."""
+    helpful: bool = Field(..., description="True when clear/helpful, False when unclear")
+    comment: str | None = Field(default=None, max_length=500, description="Optional feedback note")
+
+
+class ExplanationFeedbackResponse(BaseModel):
+    """Response confirming recorded explanation feedback."""
+    status: str = Field(default="recorded")
+
+
+class OutlineSectionResponse(BaseModel):
+    """Section entry inside a guided-reading document outline."""
+    label: str = Field(..., description="Clause category or section heading")
+    clause_ids: list[str] = Field(default_factory=list)
+    summary: str = Field(..., description="First verified explanation sentence or category fallback")
+    severity: str | None = Field(default=None, description="low, medium, high, or null")
+    reading_minutes: int = Field(..., description="Estimated reading time in minutes")
+    explanation_status: str = Field(..., description="none, verified, needs_review, or unverified")
+
+
+class DocumentOutlineResponse(BaseModel):
+    """Guided-reading outline built from existing clauses and cached explanations."""
+    document_id: str = Field(..., description="Document UUID")
+    total_reading_minutes: int = Field(..., description="Total estimated reading time in minutes")
+    sections: list[OutlineSectionResponse] = Field(default_factory=list)
+
+
+class DocumentReadabilitySummaryResponse(BaseModel):
+    """Document-level aggregate Flesch-Kincaid and reading ease metrics."""
+    source_grade: float | None = Field(default=None, description="Mean Flesch-Kincaid grade across source clauses")
+    explained_grade: float | None = Field(default=None, description="Mean Flesch-Kincaid grade across explained clauses")
+    reading_ease_source: float | None = Field(default=None, description="Mean Flesch reading ease for source clauses")
+    reading_ease_explained: float | None = Field(default=None, description="Mean Flesch reading ease for explanations")
+    avg_sentence_length_source: float | None = Field(default=None, description="Mean words per sentence in source clauses")
+    avg_sentence_length_explained: float | None = Field(default=None, description="Mean words per sentence in explanations")
+    note: str = Field(
+        default="Readability scores use approximate automated formulas (Flesch-Kincaid) for English text only.",
+        description="Calibration and language caveat",
+    )
+
+
+class ClauseReadabilityItemResponse(BaseModel):
+    """Per-clause source vs plain-English readability comparison."""
+    clause_id: str = Field(..., description="Clause UUID")
+    source_grade: float | None = Field(default=None, description="Source clause Flesch-Kincaid grade")
+    explained_grade: float | None = Field(default=None, description="Plain-English explanation Flesch-Kincaid grade")
+    reading_ease_source: float | None = Field(default=None)
+    reading_ease_explained: float | None = Field(default=None)
+    avg_sentence_length_source: float | None = Field(default=None)
+    avg_sentence_length_explained: float | None = Field(default=None)
+
+
+class DocumentReadabilityResponse(BaseModel):
+    """Response for GET /api/v1/documents/{document_id}/readability."""
+    document: DocumentReadabilitySummaryResponse
+    clauses: list[ClauseReadabilityItemResponse] = Field(default_factory=list)

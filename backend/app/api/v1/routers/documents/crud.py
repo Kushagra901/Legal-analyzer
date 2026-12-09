@@ -334,11 +334,12 @@ async def upload_document(
             from app.workers.tasks import execute_document_analysis
             background_tasks.add_task(execute_document_analysis, doc_id_str, active_trace)
 
-        # 9. Trigger n8n webhook in background
-        user_email = current_user.email or ""
-        from app.api.v1.routers import documents
-        webhook_caller = getattr(documents, "trigger_n8n_webhook", trigger_n8n_webhook)
-        background_tasks.add_task(webhook_caller, doc_id_str, db_doc.filename, user_email)
+        # 9. Trigger n8n webhook only when explicitly enabled (Celery/background task is the single primary dispatcher)
+        if settings.N8N_ENABLED:
+            user_email = current_user.email or ""
+            from app.api.v1.routers import documents
+            webhook_caller = getattr(documents, "trigger_n8n_webhook", trigger_n8n_webhook)
+            background_tasks.add_task(webhook_caller, doc_id_str, db_doc.filename, user_email)
 
         return UploadResponse(
             document_id=doc_id_str,
@@ -383,6 +384,8 @@ def list_documents(
             filename=doc.filename,
             status=doc.status,
             uploaded_at=doc.uploaded_at.isoformat() if doc.uploaded_at else None,
+            safety_score=doc.safety_score,
+            risk_level=doc.risk_level,
         )
         for doc in docs
     ]

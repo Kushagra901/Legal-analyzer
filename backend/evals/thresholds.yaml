@@ -1,0 +1,20 @@
+# Offline CI retrieval thresholds derived strictly from the first real 5-contract
+# CUAD benchmark run using cached Gemini embeddings (evals/reports/retrieval_eval_5.json).
+tolerance: 0.02
+
+checks:
+  "A:dense":
+    min_recall_at_5: 0.6150
+    min_mrr: 0.5232
+    min_ndcg_at_10: 0.5195
+    max_p95_ms: 250.0
+  "A:bm25":
+    min_recall_at_5: 0.6127
+    min_mrr: 0.4870
+    min_ndcg_at_10: 0.5117
+    max_p95_ms: 250.0
+  "A:hybrid":
+    min_recall_at_5: 0.6596
+    min_mrr: 0.5687
+    min_ndcg_at_10: 0.5612
+    max_p95_ms: 250.0

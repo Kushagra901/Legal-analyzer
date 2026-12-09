@@ -12,6 +12,8 @@ from collections.abc import Generator
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+pytestmark = pytest.mark.slow
 from fastapi import Request
 from fastapi.testclient import TestClient
 from limits.storage.memory import MemoryStorage

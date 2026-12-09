@@ -1,8 +1,12 @@
 import logging
 import re
 import uuid
+from typing import Any
 
+from app.core.config import settings
+from app.services.citation_verifier_service import CitationVerifierService
 from app.services.llm_service import LLMService
+from app.services.retrieval_service import RetrievedChunk, retrieve
 
 logger = logging.getLogger(__name__)
 
@@ -10,8 +14,31 @@ class ChatService:
     """
     Service for grounded document Q&A.
     """
-    def __init__(self):
-        self.llm_service = LLMService()
+    def __init__(self, llm_service: LLMService | None = None):
+        self.llm_service = llm_service or LLMService()
+        self._citation_verifier = CitationVerifierService(llm_service=self.llm_service)
+
+    def retrieve_chunks(
+        self,
+        db: Any,
+        document_id: uuid.UUID | str,
+        query: str,
+        k: int = 5,
+        mode: str | None = None,
+        embedding_service: Any = None,
+    ) -> list[RetrievedChunk]:
+        """
+        Retrieve document chunks via retrieval_service behind settings.RETRIEVAL_MODE.
+        With mode='dense' (default), delegates directly to EmbeddingService.search_similar_chunks.
+        """
+        return retrieve(
+            db=db,
+            document_id=document_id,
+            query=query,
+            k=k,
+            mode=mode,
+            embedding_service=embedding_service,
+        )
 
     def answer_question(self, query: str, clauses: list[dict], document_metadata: dict) -> dict:
         """
@@ -130,6 +157,42 @@ Return strictly a valid JSON object matching the requested schema.
         required_fields = ["answer", "citations", "confidence", "disclaimer"]
         return isinstance(data, dict) and all(field in data for field in required_fields)
 
+    def verify_answer_citations(
+        self,
+        answer_data: dict[str, Any],
+        chunks: list[dict],
+        generator_tier: str = "gemini",
+    ) -> dict[str, Any]:
+        """
+        Verify answer claims against cited chunks when CITATION_VERIFY_ENABLED is True.
+        Preserves answer_data unchanged when the flag is False.
+        """
+        if not settings.CITATION_VERIFY_ENABLED:
+            return answer_data
+
+        verified = self._citation_verifier.verify_chat_answer(
+            answer=str(answer_data.get("answer") or ""),
+            citations=answer_data.get("citations") or [],
+            chunks=chunks,
+            generator_tier=generator_tier,
+            confidence=str(answer_data.get("confidence") or "MEDIUM"),
+            claim_links=answer_data.get("claim_links"),
+        )
+        return {
+            "answer": verified["answer"],
+            "citations": verified["citations"],
+            "_stored_citations": verified["stored_citations"],
+            "confidence": verified["confidence"],
+            "disclaimer": answer_data.get(
+                "disclaimer",
+                "This AI response assists document review and is not legal advice.",
+            ),
+            "grounding_score": verified["grounding_score"],
+            "_abstained": verified["abstained"],
+            "_claims_total": verified["claims_total"],
+            "_claims_supported": verified["claims_supported"],
+        }
+
     def answer_question_with_chunks(
         self,
         question: str,
@@ -200,7 +263,7 @@ Return strictly a valid JSON object matching the requested schema.
             try:
                 result = self.llm_service._call_claude(system_instruction, user_content)
                 if self._is_valid_chat_response(result):
-                    return result
+                    return self.verify_answer_citations(result, chunks, generator_tier="claude")
             except Exception as e:
                 logger.error(f"Claude API failed in answer_question_with_chunks: {e}")
 
@@ -212,7 +275,7 @@ Return strictly a valid JSON object matching the requested schema.
                     system_instruction, user_content, response_schema, effective_gemini_key
                 )
                 if self._is_valid_chat_response(result):
-                    return result
+                    return self.verify_answer_citations(result, chunks, generator_tier="gemini")
             except Exception as e:
                 logger.error(f"Gemini API failed in answer_question_with_chunks: {e}")
 
@@ -238,7 +301,7 @@ Return strictly a valid JSON object matching the requested schema.
                 break
 
         if matched_sentences:
-            return {
+            fallback_result = {
                 "answer": " ".join(matched_sentences),
                 "citations": [
                     {
@@ -249,11 +312,13 @@ Return strictly a valid JSON object matching the requested schema.
                 "confidence": "MEDIUM",
                 "disclaimer": "This AI response assists document review and is not legal advice."
             }
+            return self.verify_answer_citations(fallback_result, chunks, generator_tier="rules")
 
-        return {
+        empty_result = {
             "answer": "I can't find that in this document",
             "citations": [],
             "confidence": "LOW",
             "disclaimer": "This AI response assists document review and is not legal advice."
         }
+        return self.verify_answer_citations(empty_result, chunks, generator_tier="rules")
 

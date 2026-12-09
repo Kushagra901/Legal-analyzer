@@ -1,0 +1,36 @@
+{
+  "dataset": "evals\\datasets\\citation_faults.jsonl",
+  "dataset_role": "development_set",
+  "evaluation_mode": "L1 only",
+  "l1_only": true,
+  "judge_tiers_available": [
+    "gemini"
+  ],
+  "prerequisites_for_live": "Live L2 citation judge requires an active LLM tier in environment variables: local Ollama (OLLAMA_BASE_URL + OLLAMA_MODEL), ANTHROPIC_API_KEY, or GEMINI_API_KEY.",
+  "total_cases": 26,
+  "faults_total": 16,
+  "faults_caught": 16,
+  "detection_rate_pct": 100.0,
+  "controls_total": 10,
+  "false_positives": 0,
+  "false_positive_rate_pct": 0.0,
+  "by_fault_type": {
+    "negation_flip": {
+      "total": 4,
+      "caught": 4
+    },
+    "unrelated_chunk": {
+      "total": 4,
+      "caught": 4
+    },
+    "wrong_number": {
+      "total": 4,
+      "caught": 4
+    },
+    "wrong_party": {
+      "total": 4,
+      "caught": 4
+    }
+  },
+  "failures": []
+}

@@ -1,0 +1,176 @@
+{
+  "documents_count": 6,
+  "clauses_evaluated": 23,
+  "generator_tier_counts": {
+    "gemini": 23
+  },
+  "all_clauses_mean_source_grade": 13.57,
+  "all_clauses_mean_explained_grade": 7.67,
+  "llm_explained_n": 23,
+  "llm_clauses_mean_source_grade": 13.57,
+  "llm_clauses_mean_explained_grade": 7.67,
+  "note": "Readability scores use approximate automated formulas (Flesch-Kincaid) for English text only.",
+  "per_clause": [
+    {
+      "filename": "safe-agreement-real.docx.docx",
+      "clause_type": "Governing Law",
+      "generator_tier": "gemini",
+      "source_grade": 14.84,
+      "explained_grade": 7.97
+    },
+    {
+      "filename": "safe-agreement-real.docx.docx",
+      "clause_type": "Anti-Assignment",
+      "generator_tier": "gemini",
+      "source_grade": 22.32,
+      "explained_grade": 8.85
+    },
+    {
+      "filename": "safe-agreement-real.docx.docx",
+      "clause_type": "Termination",
+      "generator_tier": "gemini",
+      "source_grade": 10.66,
+      "explained_grade": 8.78
+    },
+    {
+      "filename": "sample-contract.docx",
+      "clause_type": "Agreement Date",
+      "generator_tier": "gemini",
+      "source_grade": 8.76,
+      "explained_grade": 6.01
+    },
+    {
+      "filename": "sample-contract.docx",
+      "clause_type": "Confidentiality Obligations",
+      "generator_tier": "gemini",
+      "source_grade": 14.08,
+      "explained_grade": 5.23
+    },
+    {
+      "filename": "sample-contract.docx",
+      "clause_type": "Governing Law",
+      "generator_tier": "gemini",
+      "source_grade": 4.92,
+      "explained_grade": 3.68
+    },
+    {
+      "filename": "sample-contract.docx",
+      "clause_type": "Cap On Liability",
+      "generator_tier": "gemini",
+      "source_grade": 10.73,
+      "explained_grade": 12.83
+    },
+    {
+      "filename": "sample-franchise-agreement-scanned.pdf",
+      "clause_type": "Non-Compete",
+      "generator_tier": "gemini",
+      "source_grade": 16.94,
+      "explained_grade": 5.09
+    },
+    {
+      "filename": "sample-franchise-agreement-scanned.pdf",
+      "clause_type": "Termination",
+      "generator_tier": "gemini",
+      "source_grade": 18.7,
+      "explained_grade": 6.42
+    },
+    {
+      "filename": "sample-franchise-agreement-scanned.pdf",
+      "clause_type": "Governing Law",
+      "generator_tier": "gemini",
+      "source_grade": 11.96,
+      "explained_grade": 5.86
+    },
+    {
+      "filename": "sample-franchise-agreement-scanned.pdf",
+      "clause_type": "Price Restrictions",
+      "generator_tier": "gemini",
+      "source_grade": 15.08,
+      "explained_grade": 7.15
+    },
+    {
+      "filename": "sample-lease-agreement-test-document.pdf",
+      "clause_type": "Termination",
+      "generator_tier": "gemini",
+      "source_grade": 15.33,
+      "explained_grade": 5.32
+    },
+    {
+      "filename": "sample-lease-agreement-test-document.pdf",
+      "clause_type": "Governing Law",
+      "generator_tier": "gemini",
+      "source_grade": 11.96,
+      "explained_grade": 5.32
+    },
+    {
+      "filename": "sample-lease-agreement-test-document.pdf",
+      "clause_type": "Insurance",
+      "generator_tier": "gemini",
+      "source_grade": 18.12,
+      "explained_grade": 7.57
+    },
+    {
+      "filename": "sample-lease-agreement-test-document.pdf",
+      "clause_type": "Anti-Assignment",
+      "generator_tier": "gemini",
+      "source_grade": 12.57,
+      "explained_grade": 8.23
+    },
+    {
+      "filename": "sample-nda-scanned-test-document.pdf",
+      "clause_type": "Termination For Convenience",
+      "generator_tier": "gemini",
+      "source_grade": 13.91,
+      "explained_grade": 7.87
+    },
+    {
+      "filename": "sample-nda-scanned-test-document.pdf",
+      "clause_type": "Uncapped Liability",
+      "generator_tier": "gemini",
+      "source_grade": 17.54,
+      "explained_grade": 8.43
+    },
+    {
+      "filename": "sample-nda-scanned-test-document.pdf",
+      "clause_type": "Governing Law",
+      "generator_tier": "gemini",
+      "source_grade": 9.87,
+      "explained_grade": 6.75
+    },
+    {
+      "filename": "sample-nda-scanned-test-document.pdf",
+      "clause_type": "Anti-Assignment",
+      "generator_tier": "gemini",
+      "source_grade": 11.07,
+      "explained_grade": 11.7
+    },
+    {
+      "filename": "sample-nda-test-document.pdf",
+      "clause_type": "Termination For Convenience",
+      "generator_tier": "gemini",
+      "source_grade": 14.16,
+      "explained_grade": 10.89
+    },
+    {
+      "filename": "sample-nda-test-document.pdf",
+      "clause_type": "Uncapped Liability",
+      "generator_tier": "gemini",
+      "source_grade": 17.54,
+      "explained_grade": 8.43
+    },
+    {
+      "filename": "sample-nda-test-document.pdf",
+      "clause_type": "Governing Law",
+      "generator_tier": "gemini",
+      "source_grade": 9.87,
+      "explained_grade": 6.3
+    },
+    {
+      "filename": "sample-nda-test-document.pdf",
+      "clause_type": "Anti-Assignment",
+      "generator_tier": "gemini",
+      "source_grade": 11.07,
+      "explained_grade": 11.7
+    }
+  ]
+}

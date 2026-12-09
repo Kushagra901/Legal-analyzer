@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "placeholder_secret_key_change_me_in_production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
+    N8N_ENABLED: bool = False
     N8N_WEBHOOK_URL: str = "http://localhost:5678/webhook/document-uploaded"
     INTERNAL_SERVICE_TOKEN: str = "placeholder_internal_service_token_change_me"
     AUTH_MOCK_TOKEN: str = "mock-token"
@@ -51,6 +52,23 @@ class Settings(BaseSettings):
 
     # SQL Server (optional secondary database)
     SQL_SERVER_CONNECTION_STRING: str = ""
+
+    # Phase 1: Comprehension + Faithfulness Feature Flags
+    SIMPLIFY_ON_UPLOAD: bool = False
+    READING_GRADE_TARGET: int = 8
+    FAITHFULNESS_JUDGE_ENABLED: bool = True
+    NLI_CHECK_ENABLED: bool = False
+    FAITHFULNESS_VERIFIED_MIN: float = 0.90
+    FAITHFULNESS_REVIEW_MIN: float = 0.60
+    SIMPLIFY_BATCH_SEVERITIES: str = "MEDIUM,HIGH"
+
+    # Phase 2: Retrieval + LLM Telemetry Feature Flags
+    RETRIEVAL_MODE: str = "dense"
+    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    LLM_CALL_LOGGING: bool = True
+
+    # Phase 3: Citation Verification Feature Flags
+    CITATION_VERIFY_ENABLED: bool = False
 
     def validate_production_secrets(self) -> None:
         """

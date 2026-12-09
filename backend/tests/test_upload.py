@@ -11,6 +11,8 @@ import uuid
 from unittest.mock import patch
 
 import pytest
+
+pytestmark = pytest.mark.slow
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -114,7 +116,8 @@ def test_upload_valid_pdf():
     file_name = "test_contract.pdf"
 
     # Mock storage service, OCR text extraction, and n8n webhook trigger
-    with patch("app.services.storage_service.StorageService.upload_file", return_value="documents/mock-uuid/test_contract.pdf") as mock_upload, \
+    with patch("app.core.config.settings.N8N_ENABLED", True), \
+         patch("app.services.storage_service.StorageService.upload_file", return_value="documents/mock-uuid/test_contract.pdf") as mock_upload, \
          patch("app.services.ocr_service.OCRService.process_document", return_value=("This Mutual Non-Disclosure Agreement is governed by the laws of Delaware. Limitation of liability: neither party is liable for indirect damages. Either party may terminate with notice. Recipient will keep information confidential. Indemnity clause is included.", "native", 1.0)) as mock_ocr, \
          patch("app.api.v1.routers.documents.trigger_n8n_webhook") as mock_webhook:
         response = client.post(
@@ -172,7 +175,8 @@ def test_upload_valid_docx():
     file_name = "test_contract.docx"
 
     # Mock storage, OCR (returning DOCX parsed equivalent), and n8n webhook
-    with patch("app.services.storage_service.StorageService.upload_file", return_value="documents/mock-uuid/test_contract.docx") as mock_upload, \
+    with patch("app.core.config.settings.N8N_ENABLED", True), \
+         patch("app.services.storage_service.StorageService.upload_file", return_value="documents/mock-uuid/test_contract.docx") as mock_upload, \
          patch("app.services.ocr_service.OCRService.process_document", return_value=("This Mutual Non-Disclosure Agreement is governed by the laws of Delaware. Limitation of liability: neither party is liable for indirect damages. Either party may terminate with notice. Recipient will keep information confidential.", "native", 1.0)) as mock_ocr, \
          patch("app.api.v1.routers.documents.trigger_n8n_webhook") as mock_webhook:
         response = client.post(

@@ -1,0 +1,20 @@
+{
+  "dataset": "evals\\datasets\\explain_faults.jsonl",
+  "dataset_role": "development_set",
+  "evaluation_mode": "L1 only",
+  "l1_only": {
+    "mode": "L1 only",
+    "faults_total": 12,
+    "faults_caught": 12,
+    "detection_rate_pct": 100.0,
+    "controls_total": 8,
+    "false_positives": 0,
+    "false_positive_rate_pct": 0.0,
+    "failures": []
+  },
+  "l1_plus_l2_judge": {
+    "mode": "not run (offline \u2014 L1 only)",
+    "status": "skipped_no_live_judge",
+    "prerequisites": "Live L2 faithfulness judge requires an active LLM tier distinct from generator_tier: for example local Ollama (OLLAMA_BASE_URL + OLLAMA_MODEL), ANTHROPIC_API_KEY, or GEMINI_API_KEY."
+  }
+}

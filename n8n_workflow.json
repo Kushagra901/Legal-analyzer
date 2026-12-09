@@ -155,7 +155,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "Bearer re_placeholder_key"
+              "value": "=Bearer {{ $env.RESEND_API_KEY }}"
             },
             {
               "name": "Content-Type",
@@ -165,7 +165,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"from\": \"Legal Analyzer <notifications@yourdomain.com>\",\n  \"to\": \"{{ $json.email }}\",\n  \"subject\": \"Document Analysis Complete: {{ $json.filename }}\",\n  \"html\": \"Your contract analysis for <strong>{{ $json.filename }}</strong> is ready.<br/>Safety Score: {{ $json.safety_score }}<br/><a href=\\\"http://localhost:3000/dashboard/documents/{{ $json.document_id }}\\\">View Analysis Dashboard</a>\"\n}",
+        "jsonBody": "={\n  \"from\": \"Legal Analyzer <notifications@yourdomain.com>\",\n  \"to\": \"{{ $json.email }}\",\n  \"subject\": \"Document Analysis Complete: {{ $json.filename }}\",\n  \"html\": \"Your contract analysis for <strong>{{ $json.filename }}</strong> is ready.<br/>Safety Score: {{ $json.safety_score }}<br/><a href=\\\"http://localhost:3000/documents/{{ $json.document_id }}\\\">View Analysis Dashboard</a>\"\n}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
