@@ -13,9 +13,10 @@ import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import OperationalError
 
 from app.core import database
 from app.core.config import settings
@@ -39,6 +40,7 @@ _MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
 
 _telemetry_state: ContextVar[dict[str, Any] | None] = ContextVar("llm_telemetry_state", default=None)
 _active_token_usage: ContextVar[dict[str, int] | None] = ContextVar("llm_active_token_usage", default=None)
+_default_bind_cooldown: dict[str, float] = {}
 
 
 def _normalize_uuid(value: uuid.UUID | str | None) -> uuid.UUID | None:
@@ -121,51 +123,63 @@ def mark_tier_attempted(tier: str) -> None:
         attempted.append(tier)
 
 
+def _resolve_target_bind(db_bind: Any = None) -> tuple[Any, str | None]:
+    """Resolve SQLAlchemy Engine/Connection without leaving an open ORM session."""
+    if db_bind is not None:
+        return db_bind, None
+
+    session = database.SessionLocal()
+    try:
+        bind = session.get_bind()
+    finally:
+        session.close()
+
+    bind_key = str(getattr(bind, "url", "default"))
+    retry_after = _default_bind_cooldown.get(bind_key, 0.0)
+    if retry_after > time.monotonic():
+        return None, bind_key
+    return bind, bind_key
+
+
 def _write_call_log(payload: dict[str, Any], db_bind: Any = None) -> None:
     """
-    Persist a single LLMCallLog row using an isolated session.
-    Strictly never raises into callers and cleans up sessions unconditionally.
+    Persist a single LLMCallLog row via SQLAlchemy Core insert so caller ORM
+    sessions and commit hooks remain completely untouched. Never raises into callers.
     """
     if not getattr(settings, "LLM_CALL_LOGGING", True):
         return
 
-    session: Session | None = None
+    bind_key: str | None = None
     try:
-        if db_bind is not None:
-            session = Session(bind=db_bind)
-        else:
-            session = database.SessionLocal()
+        target_bind, bind_key = _resolve_target_bind(db_bind=db_bind)
+        if target_bind is None:
+            return
 
-        row = LLMCallLog(
-            request_id=(payload.get("request_id") or None),
-            document_id=_normalize_uuid(payload.get("document_id")),
-            user_id=_normalize_uuid(payload.get("user_id")),
-            task=str(payload.get("task") or "llm_call")[:64],
-            tier_used=str(payload.get("tier_used") or "unknown")[:32],
-            fallback_depth=max(0, min(3, int(payload.get("fallback_depth") or 0))),
-            attempted_tiers=list(payload.get("attempted_tiers") or []),
-            latency_ms=max(0, int(payload.get("latency_ms") or 0)),
-            input_tokens=max(0, int(payload.get("input_tokens") or 0)),
-            output_tokens=max(0, int(payload.get("output_tokens") or 0)),
-            est_cost_usd=payload.get("est_cost_usd"),
-            success=bool(payload.get("success", True)),
-            error_type=(str(payload["error_type"])[:128] if payload.get("error_type") else None),
-        )
-        session.add(row)
-        session.commit()
+        values = {
+            "id": uuid.uuid4(),
+            "request_id": (payload.get("request_id") or None),
+            "document_id": _normalize_uuid(payload.get("document_id")),
+            "user_id": _normalize_uuid(payload.get("user_id")),
+            "task": str(payload.get("task") or "llm_call")[:64],
+            "tier_used": str(payload.get("tier_used") or "unknown")[:32],
+            "fallback_depth": max(0, min(3, int(payload.get("fallback_depth") or 0))),
+            "attempted_tiers": list(payload.get("attempted_tiers") or []),
+            "latency_ms": max(0, int(payload.get("latency_ms") or 0)),
+            "input_tokens": max(0, int(payload.get("input_tokens") or 0)),
+            "output_tokens": max(0, int(payload.get("output_tokens") or 0)),
+            "est_cost_usd": payload.get("est_cost_usd"),
+            "success": bool(payload.get("success", True)),
+            "error_type": (str(payload["error_type"])[:128] if payload.get("error_type") else None),
+            "created_at": datetime.now(UTC),
+        }
+        with target_bind.begin() as conn:
+            conn.execute(LLMCallLog.__table__.insert().values(**values))
+    except OperationalError as exc:
+        if db_bind is None and bind_key is not None:
+            _default_bind_cooldown[bind_key] = time.monotonic() + 60.0
+        logger.debug("LLM telemetry write skipped (backend unreachable): %s", type(exc).__name__)
     except Exception as exc:
-        if session is not None:
-            try:
-                session.rollback()
-            except Exception:
-                pass
         logger.debug("LLM telemetry write skipped: %s", type(exc).__name__)
-    finally:
-        if session is not None:
-            try:
-                session.close()
-            except Exception:
-                pass
 
 
 @contextmanager
