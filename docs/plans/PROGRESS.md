@@ -1,15 +1,15 @@
 # Legal Analyzer v1.1 Progress
 
 Plan: docs/plans/LEGAL_ANALYZER_IMPLEMENTATION_PLAN_v1.1.md (copied to docs/plans/ from root)
-Last updated: 2026-12-03   Agent session: S2
+Last updated: 2026-12-09   Agent session: S3
 
 ## Stage status
 | Stage | Branch | Status (not started / in progress / done) | Owner approval (yes/no) | Report file |
 |---|---|---|---|---|
 | S0 verification | n/a (verified on fix/pre-deployment-security-and-ops-hardening @ 71ee9c1) | done | yes | S0_VERIFICATION_REPORT.md |
 | S1 Phase 0 | phase-0-stabilize | done | yes | reports/PHASE_0_REPORT.md |
-| S2 Phase 1 | phase-1-explanations | done (awaiting owner review) | | reports/PHASE_1_REPORT.md |
-| S3 Phase 2 | phase-2-retrieval-evals | not started | | reports/PHASE_2_REPORT.md |
+| S2 Phase 1 | phase-1-explanations | done | yes | reports/PHASE_1_REPORT.md |
+| S3 Phase 2 | phase-2-retrieval-evals | in progress | | reports/PHASE_2_REPORT.md |
 | S4 Phase 3 | phase-3-verification | not started | | reports/PHASE_3_REPORT.md |
 
 ## Task log
@@ -73,9 +73,12 @@ Last updated: 2026-12-03   Agent session: S2
 - Approved S1 Touch-Point Register additions (owner approved on 2026-12-03):
   8. Add `backend/tests/test_upload.py` for Task 0.3 minimal `settings.N8N_ENABLED = True` patches inside `test_upload_valid_pdf` and `test_upload_valid_docx` (keeping existing webhook assertions).
   9. Add `backend/tests/test_api_rate_limiting.py`, `backend/tests/test_evaluate_contracts.py`, `backend/tests/test_upload.py`, and `backend/tests/test_document_process_pipeline.py` for Task 0.8 module-level `pytestmark = pytest.mark.slow` annotations (zero logic changes).
+- Approved S3 Touch-Point Register & Stage Brief decisions (owner approved on 2026-12-09):
+  10. Add `Phase 2` to Touch-Point `B6` (`backend/app/api/v1/routers/documents/chat.py`, L78) alongside `B8` (`chat_service.py`), because `chat.py` invokes `EmbeddingService.search_similar_chunks(...)` directly while `chat_service.py` accepts pre-fetched chunks.
+  11. Install `rank-bm25` + `PyYAML` into `backend/.venv` (pinned in `backend/requirements.txt` `B16`), keep `sentence-transformers` isolated to `backend/requirements-ml.txt`, test `<rev_p2>` upgrade/downgrade against temporary SQLite DBs only (Postgres `document_chunks.tsv` + RLS checked statically), build `evals/tools/label_helper.py` + empty `qa_manual.jsonl` for manual owner labeling, run live Gemini embeddings starting with `--contracts 10` (`30` if quota/RPM permits), and defer optional Task 2.6 unless time/quota permit after core tasks pass.
 
 ## Open questions for the owner
-- S2 (Phase 1) complete on `phase-1-explanations`; awaiting owner `"approved S2"` sign-off before starting S3 (`phase-2-retrieval-evals`) and local owner execution of `cd frontend && npm run build`.
+- S3 (Phase 2) in progress on `phase-2-retrieval-evals`; owner to label ~40 items in `backend/evals/datasets/qa_manual.jsonl` (using `evals/tools/label_helper.py`) and run `cd frontend && npm run build` locally.
 
 ## Discovered issues (out of scope)
 - Frontend `npm run build`: **not verified in agent environment** (`next/font/google` could not fetch `IBM Plex Sans` and `Newsreader` from `https://fonts.googleapis.com` in this proxy/offline environment during S0; owner will run locally).
