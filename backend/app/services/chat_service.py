@@ -1,8 +1,10 @@
 import logging
 import re
 import uuid
+from typing import Any
 
 from app.services.llm_service import LLMService
+from app.services.retrieval_service import RetrievedChunk, retrieve
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +14,28 @@ class ChatService:
     """
     def __init__(self):
         self.llm_service = LLMService()
+
+    def retrieve_chunks(
+        self,
+        db: Any,
+        document_id: uuid.UUID | str,
+        query: str,
+        k: int = 5,
+        mode: str | None = None,
+        embedding_service: Any = None,
+    ) -> list[RetrievedChunk]:
+        """
+        Retrieve document chunks via retrieval_service behind settings.RETRIEVAL_MODE.
+        With mode='dense' (default), delegates directly to EmbeddingService.search_similar_chunks.
+        """
+        return retrieve(
+            db=db,
+            document_id=document_id,
+            query=query,
+            k=k,
+            mode=mode,
+            embedding_service=embedding_service,
+        )
 
     def answer_question(self, query: str, clauses: list[dict], document_metadata: dict) -> dict:
         """

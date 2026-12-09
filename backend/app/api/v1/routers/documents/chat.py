@@ -28,6 +28,7 @@ from app.models.schemas import (
 )
 from app.services.chat_service import ChatService
 from app.services.embedding_service import EmbeddingService
+from app.services.llm_telemetry import telemetry_context
 
 logger = logging.getLogger(__name__)
 
@@ -74,36 +75,44 @@ def chat_with_document(
         if extracted_text:
             embedding_service.chunk_and_embed_document(doc.id, extracted_text, db)
 
-    # 2. Run vector similarity search against THIS document's chunks ONLY (top 5)
-    similar_chunks_with_scores = embedding_service.search_similar_chunks(
-        document_id=doc.id,
-        query_text=question,
+    # 2. Retrieve relevant chunks strictly scoped to THIS document (top 5)
+    chat_service = ChatService()
+    retrieved_chunks = chat_service.retrieve_chunks(
         db=db,
-        top_k=5
+        document_id=doc.id,
+        query=question,
+        k=5,
+        embedding_service=embedding_service,
     )
 
     source_chunks_resp = [
         SourceChunkResponse(
-            chunk_id=str(c.id),
-            chunk_index=c.chunk_index,
-            chunk_text=c.chunk_text,
-            similarity=round(score, 4) if score is not None else None
+            chunk_id=rc.chunk_id,
+            chunk_index=rc.chunk_index,
+            chunk_text=rc.chunk_text,
+            similarity=round(rc.score, 4) if rc.score is not None else None,
         )
-        for c, score in similar_chunks_with_scores
+        for rc in retrieved_chunks
     ]
 
     chunks_data = [
-        {"chunk_id": str(c.id), "chunk_index": c.chunk_index, "chunk_text": c.chunk_text}
-        for c, _ in similar_chunks_with_scores
+        {"chunk_id": rc.chunk_id, "chunk_index": rc.chunk_index, "chunk_text": rc.chunk_text}
+        for rc in retrieved_chunks
     ]
 
-    # 3. Grounded Q&A via Gemini using the retrieved chunks
-    chat_service = ChatService()
-    answer_data = chat_service.answer_question_with_chunks(
-        question=question,
-        chunks=chunks_data,
-        document_metadata={"filename": doc.filename, "document_id": str(doc.id)}
-    )
+    # 3. Grounded Q&A via LLM using the retrieved chunks
+    with telemetry_context(
+        task="chat",
+        document_id=doc.id,
+        user_id=current_user.id,
+        db_bind=db.get_bind(),
+        reset_chain=True,
+    ):
+        answer_data = chat_service.answer_question_with_chunks(
+            question=question,
+            chunks=chunks_data,
+            document_metadata={"filename": doc.filename, "document_id": str(doc.id)},
+        )
 
     # 4. Save both user question and assistant answer to chat_messages
     user_msg = ChatMessage(

@@ -12,9 +12,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.auth import get_current_user
+from app.core.config import settings
 from app.core.database import Base, get_db
 from app.main import app
-from app.models.database_models import Clause, ClauseExplanation, Document, ExtractedText, Organization, User
+from app.models.database_models import (
+    ChatMessage,
+    Clause,
+    ClauseExplanation,
+    Document,
+    DocumentChunk,
+    ExtractedText,
+    Organization,
+    User,
+)
 
 engine = create_engine(
     "sqlite:///:memory:",
@@ -59,6 +69,8 @@ def isolate_env():
 
     db = TestingSessionLocal()
     db.query(ClauseExplanation).delete()
+    db.query(ChatMessage).delete()
+    db.query(DocumentChunk).delete()
     db.query(Clause).delete()
     db.query(ExtractedText).delete()
     db.query(Document).delete()
@@ -111,3 +123,33 @@ def test_cross_tenant_user_blocked_from_all_comprehension_endpoints():
 
     _active_user.update({"id": OWNER_ID, "role": "user", "email": "owner@example.com"})
     assert client.get(f"/api/v1/documents/{doc_id}/outline").status_code == 200
+
+
+def test_phase2_endpoints_enforce_isolation_and_admin_rbac(monkeypatch):
+    """Chat across retrieval modes blocks non-owners; /admin/llm-stats requires admin role."""
+    admin_id = uuid.UUID("33333333-3333-3333-3333-333333333333")
+    db = TestingSessionLocal()
+    db.add(User(id=OWNER_ID, email="owner@example.com", role="user"))
+    db.add(User(id=OTHER_USER_ID, email="other@example.com", role="user"))
+    db.add(User(id=admin_id, email="admin@example.com", role="admin"))
+    doc_id = uuid.uuid4()
+    db.add(Document(id=doc_id, user_id=OWNER_ID, filename="secret.pdf", status="completed"))
+    db.add(ExtractedText(id=uuid.uuid4(), document_id=doc_id, content="Confidential term.", method="native"))
+    db.add(DocumentChunk(id=uuid.uuid4(), document_id=doc_id, chunk_index=0, chunk_text="Confidential term."))
+    db.commit()
+    db.close()
+
+    # Non-owner user blocked from chat even with hybrid retrieval active
+    _active_user.update({"id": OTHER_USER_ID, "role": "user", "email": "other@example.com"})
+    monkeypatch.setattr(settings, "RETRIEVAL_MODE", "hybrid")
+    assert (
+        client.post(f"/api/v1/documents/{doc_id}/chat", json={"question": "Confidential?"}).status_code
+        == 403
+    )
+
+    # Regular owner blocked from /admin/llm-stats (403); admin succeeds (200)
+    _active_user.update({"id": OWNER_ID, "role": "user", "email": "owner@example.com"})
+    assert client.get("/api/v1/admin/llm-stats?days=7").status_code == 403
+
+    _active_user.update({"id": admin_id, "role": "admin", "email": "admin@example.com"})
+    assert client.get("/api/v1/admin/llm-stats?days=7").status_code == 200
