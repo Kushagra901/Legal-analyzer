@@ -15,6 +15,8 @@ from evals.metrics import (
     compute_auroc,
     is_chunk_hit,
     ndcg_at_k,
+    paired_bootstrap_ci,
+    paired_retrieval_bootstrap,
     percentile_ms,
     recall_at_k,
     reciprocal_rank,
@@ -84,17 +86,21 @@ def test_latency_percentiles_and_aggregate_eval_summary():
 
     records = [
         {
+            "id": "q1",
             "answerable": True,
             "gold_spans": [(0, 100)],
             "retrieved_spans": [(0, 100), (200, 300)],
-            "top_score": 0.92,
+            "top_score": 0.032,
+            "dense_top_score": 0.92,
             "latency_ms": 12.0,
         },
         {
+            "id": "q2",
             "answerable": False,
             "gold_spans": [],
             "retrieved_spans": [(0, 100)],
-            "top_score": 0.35,
+            "top_score": 0.035,
+            "dense_top_score": 0.35,
             "latency_ms": 8.0,
         },
     ]
@@ -103,9 +109,46 @@ def test_latency_percentiles_and_aggregate_eval_summary():
     assert summary["total_queries"] == 2
     assert summary["recall_at_5"] == pytest.approx(1.0)
     assert summary["mrr"] == pytest.approx(1.0)
-    assert summary["abstention"]["auroc"] == pytest.approx(1.0)
+    # Mode score (RRF) flips order here (0.032 < 0.035 -> AUROC 0.0) while dense top-chunk signal stays 1.0
+    assert summary["abstention"]["auroc"] == pytest.approx(0.0)
+    assert summary["abstention_dense_signal"]["auroc"] == pytest.approx(1.0)
     assert summary["latency_ms"]["p50"] == pytest.approx(8.0)
     assert summary["latency_ms"]["p95"] == pytest.approx(12.0)
+
+
+def test_paired_bootstrap_ci_and_retrieval_bootstrap():
+    """Verify deterministic 95% bootstrap CI bounds on positive gain vs mixed/empty inputs."""
+    assert paired_bootstrap_ci([], [])["n"] == 0
+
+    base = [0.0, 0.5, 0.0, 0.5, 0.0, 0.5, 0.0, 0.5]
+    cand = [0.5, 1.0, 0.5, 1.0, 0.5, 1.0, 0.5, 1.0]
+    gain_ci = paired_bootstrap_ci(base, cand, n_boot=500, seed=42)
+    assert gain_ci["mean_diff"] == pytest.approx(0.5)
+    assert gain_ci["ci_low"] == pytest.approx(0.5)
+    assert gain_ci["ci_high"] == pytest.approx(0.5)
+    assert gain_ci["excludes_zero"] is True
+
+    # Deterministic repeatability on identical seed with variance across items
+    base_v = [1.0, 0.0, 1.0, 0.0, 0.5, 0.5, 1.0, 0.0]
+    cand_v = [0.0, 1.0, 0.0, 1.0, 0.5, 0.5, 1.0, 0.0]
+    ci_1 = paired_bootstrap_ci(base_v, cand_v, n_boot=500, seed=42)
+    ci_2 = paired_bootstrap_ci(base_v, cand_v, n_boot=500, seed=42)
+    assert ci_1 == ci_2
+    assert ci_1["ci_low"] <= ci_1["mean_diff"] <= ci_1["ci_high"]
+    assert ci_1["excludes_zero"] is False
+
+    dense_recs = [
+        {"id": "q1", "answerable": True, "gold_spans": [(0, 100)], "retrieved_spans": [(500, 600), (0, 100)]},
+        {"id": "q2", "answerable": False, "gold_spans": [], "retrieved_spans": [(0, 100)]},
+    ]
+    hybrid_recs = [
+        {"id": "q1", "answerable": True, "gold_spans": [(0, 100)], "retrieved_spans": [(0, 100), (500, 600)]},
+        {"id": "q2", "answerable": False, "gold_spans": [], "retrieved_spans": [(0, 100)]},
+    ]
+    paired = paired_retrieval_bootstrap(dense_recs, hybrid_recs, n_boot=200, seed=42)
+    assert paired["n_answerable"] == 1
+    assert paired["mrr"]["mean_diff"] == pytest.approx(0.5)
+    assert paired["recall_at_5"]["mean_diff"] == pytest.approx(0.0)
 
 
 def test_ci_thresholds_pass_and_fail_on_deliberate_regression(tmp_path):

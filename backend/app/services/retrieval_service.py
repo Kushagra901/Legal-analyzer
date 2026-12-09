@@ -47,6 +47,7 @@ class RetrievedChunk:
     bm25_rank: int | None = None
     rrf_score: float | None = None
     rerank_score: float | None = None
+    abstention_score: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return JSON-serializable stage breakdown without raw ORM objects."""
@@ -346,6 +347,7 @@ def retrieve(
             db=db,
             top_k=k,
         )
+        dense_top = float(dense_pairs[0][1]) if dense_pairs else 0.0
         results = [
             RetrievedChunk(
                 chunk=chunk,
@@ -356,6 +358,7 @@ def retrieve(
                 mode_used="dense",
                 dense_score=float(score),
                 dense_rank=rank_idx,
+                abstention_score=dense_top,
             )
             for rank_idx, (chunk, score) in enumerate(dense_pairs, start=1)
         ]
@@ -364,6 +367,7 @@ def retrieve(
 
     if active_mode == "bm25":
         bm25_pairs = _bm25_db_rank(db, doc_uuid, query, top_k=k)
+        bm25_top = float(bm25_pairs[0][1]) if bm25_pairs else 0.0
         results = [
             RetrievedChunk(
                 chunk=chunk,
@@ -374,6 +378,7 @@ def retrieve(
                 mode_used="bm25",
                 bm25_score=float(score),
                 bm25_rank=rank_idx,
+                abstention_score=bm25_top,
             )
             for rank_idx, (chunk, score) in enumerate(bm25_pairs, start=1)
         ]
@@ -389,6 +394,7 @@ def retrieve(
         top_k=candidate_k,
     )
     bm25_pairs = _bm25_db_rank(db, doc_uuid, query, top_k=candidate_k)
+    dense_top_signal = float(dense_pairs[0][1]) if dense_pairs else 0.0
 
     chunk_map: dict[str, DocumentChunk] = {}
     dense_ids: list[str] = []
@@ -428,6 +434,7 @@ def retrieve(
                 bm25_score=bm25_scores.get(cid),
                 bm25_rank=bm25_ranks.get(cid),
                 rrf_score=float(rrf_score),
+                abstention_score=dense_top_signal,
             )
         )
 

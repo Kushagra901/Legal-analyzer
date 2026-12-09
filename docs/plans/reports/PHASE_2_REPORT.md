@@ -1,9 +1,9 @@
 # Phase 2 Report — Evaluation Harness, Hybrid Retrieval & LLM Telemetry (`phase-2-retrieval-evals`)
 
 **Date:** 2026-12-09  
-**Stage:** `S3` (Implementation Plan v1.1 Phase 2, Tasks `2.1`–`2.8`; optional Task `2.6` deferred per owner-approved S3 brief)  
+**Stage:** `S3` (Implementation Plan v1.1 Phase 2, Tasks `2.1`–`2.9`; optional Task `2.6` deferred per owner-approved S3 brief)  
 **Branch:** `phase-2-retrieval-evals` (branched from `phase-1-explanations` @ `e0e2cbe`)  
-**Status:** Complete — awaiting owner `"approved S3"` sign-off before starting **S4 (Phase 3)**.
+**Status:** Owner approved S3 + Task `2.9` follow-up complete — keeping `RETRIEVAL_MODE="dense"` pending owner confirmation to launch **S4 (Phase 3)**.
 
 ---
 
@@ -15,7 +15,8 @@
 4. `9878dab` — `phase-2 task 2.2: build retrieval eval harness, metrics, gold builder, and benchmarks`
 5. `1a60eae` — `phase-2 task 2.5-2.7: add cached benchmarks, offline CI evals gate, and threshold tests`
 6. `e3ae4d0` — `phase-2 task 2.1: use Core insert and unreachable-backend cooldown in llm_telemetry`
-7. *(Final report commit)* — `phase-2: add PHASE_2_REPORT.md and update PROGRESS.md`
+7. `3a1ee43` — `phase-2: add PHASE_2_REPORT.md and update PROGRESS.md`
+8. *(Final follow-up commit)* — `phase-2 task 2.9: add dual abstention AUROC, bootstrap CIs, and 50ms latency amendment`
 
 ---
 
@@ -56,7 +57,7 @@
   - Not run against live Supabase `.env` `DATABASE_URL`; conditional Postgres SQL (`document_chunks.tsv` generated `tsvector` + GIN index + `llm_call_logs` RLS/policies) checked statically.
 - **Pinned / added dependencies:** `rank-bm25==0.2.2`, `PyYAML==6.0.4` (`requirements.txt`); `sentence-transformers>=2.6.0,<4.0.0` (`requirements-ml.txt`, optional).
 - **Endpoint added:** `GET /api/v1/admin/llm-stats?days=7` — gated by `require_admin` (`role == "admin"`), `@limiter.limit("30/minute")`, returning `days`, `total_calls`, `success_rate`, `by_tier`, `fallback_rate`, `latency_ms` (`p50`/`p95`), `tokens` (`input`/`output`), and `est_cost_usd`.
-- **Default `RETRIEVAL_MODE` decision (Section 14):** Remains **`"dense"`**. On the 5-contract cached benchmark, `A:hybrid` improved `Recall@5` (`0.6150` -> `0.6596`) and `nDCG@10` (`0.5195` -> `0.5612`), **but** p95 CPU latency rose from `2.94 ms` (`A:dense`) to `11.68 ms` (`3.97x` baseline, exceeding the Section 14 `<= 2x` latency cap), and pure RRF score yielded lower abstention separation (`0.4509` vs `0.7841`).
+- **Approved Plan Amendment (`Task 2.9`) & Default `RETRIEVAL_MODE` Decision:** Per owner-approved Plan Amendment #12 (`PROGRESS.md`), the latency criterion for switching `RETRIEVAL_MODE` was amended from `<= 2x` ratio to **`<= 50 ms` absolute added p95 latency**, combined with the requirement that the paired 95% bootstrap CI for `Recall@5` gain excludes zero (and explicit owner approval). On cached embeddings (`n=71` answerable across `5` contracts), `A:hybrid` added p95 latency (`+10.55 ms`, `14.76 ms - 4.21 ms`) **passes** the `<= 50 ms` gate, **but** the 95% bootstrap CI on `Recall@5 Δ` (`+0.0446 [-0.0352, +0.1268]`) includes zero. Therefore **`RETRIEVAL_MODE` remains `"dense"`**. Computing abstention from the dense top-chunk similarity alongside `hybrid` (`RetrievedChunk.abstention_score`) restores abstention AUROC from `0.4509` (RRF mode score) to **`0.7841`** (`A`) / **`0.8059`** (`B`) / **`0.7894`** (`C`).
 
 ---
 
@@ -67,8 +68,8 @@
 | Check | Command | Result |
 |---|---|---|
 | **Backend Ruff Lint** | `.\.venv\Scripts\ruff.exe check .` | **Passed (`0` errors)** |
-| **Backend Full Pytest Suite** | `.\.venv\Scripts\pytest.exe --cov=app --cov-report=term-missing --tb=short -q` | **327 passed, 0 failed**, `78` warnings (`200.39 s`), **83%** coverage (`6,506` stmts, `1,088` miss; `+45.06 s` over Phase 1) |
-| **Backend Fast CI Suite** | `.\.venv\Scripts\pytest.exe -m "not slow and not postgres" --cov=app --cov-fail-under=75 -q` | **296 passed, 31 deselected, 0 failed**, `27` warnings (`112.74 s`), **80.26%** coverage |
+| **Backend Full Pytest Suite** | `.\.venv\Scripts\pytest.exe --cov=app --cov-report=term-missing --tb=short -q` | **328 passed, 0 failed**, `78` warnings (`188.47 s`), **83%** coverage (`6,510` stmts, `1,088` miss; `+33.14 s` over Phase 1) |
+| **Backend Fast CI Suite** | `.\.venv\Scripts\pytest.exe -m "not slow and not postgres" --cov=app --cov-fail-under=75 -q` | **297 passed, 31 deselected, 0 failed**, `27` warnings (`137.57 s`), **80.28%** coverage |
 | **Phase 2 & Migration Suite** | `pytest tests/test_eval_metrics.py tests/test_retrieval_service.py tests/test_chat_retrieval_flag.py tests/test_llm_telemetry.py tests/test_retrieval_migration.py tests/test_comprehension_isolation.py tests/test_alembic_bootstrap.py tests/test_model_indexes.py -q` | **22 passed, 0 failed** (`13.13 s`) |
 | **Frontend Typecheck / Lint / Vitest** | `npx tsc --noEmit && npm run lint && npm test` | **Passed:** `tsc` (`0` errors), `eslint` (`0` errors), **Vitest `12` files / `27` passed, `0` failed** (`18.54 s`) |
 | **Frontend Production Build** | `npm run build` | **not verified in agent environment** (owner to run locally) |
@@ -76,20 +77,28 @@
 
 ### 4.2 Retrieval Benchmark (`evals/reports/retrieval_eval_5.json`, 5 CUAD Contracts / 205 Queries / 71 Answerable / 134 Unanswerable)
 
-> **Quota note:** All vectors below are real cached `gemini-embedding-001` embeddings. Expanding from `--contracts 5` (`507` texts, `7m 08s`) to `--contracts 10` hit Google AI Studio free-tier HTTP `429` daily limits on batch 2 (`1,150+` cumulative embed requests today), so CUAD retrieval benchmarking stopped cleanly at `5` contracts per Plan Section 7.2 D without polluting the cache with hash vectors. `hybrid_rerank` failed open cleanly to `hybrid` (`rerank_active: false`) because optional `requirements-ml.txt` (`sentence-transformers`) is not installed.
+> **Quota & sample-size caveats:** All vectors below are cached `gemini-embedding-001` embeddings (`n=5` CUAD contracts, `205` total queries = `71` answerable + `134` unanswerable). Expanding from `--contracts 5` (`507` texts) to `--contracts 10` hit Google AI Studio free-tier HTTP `429` daily limits during earlier S3 collection; Task `2.9` re-evaluated the full cached set completely `--offline` with zero API quota used. `hybrid_rerank` failed open cleanly to `hybrid` (`rerank_active: false`) because optional `requirements-ml.txt` (`sentence-transformers`) is not installed. (Separate reference: Phase 1's 12-fault `explain_faults.jsonl` suite is a development set of `n=12` faults and `8` controls.)
 
-| Chunking | Mode | Recall@3 | Recall@5 | Recall@8 | MRR | nDCG@10 | Abstention AUROC | p50 ms | p95 ms |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **A** (`legal_chunker`) | `dense` *(baseline)* | 0.5563 | 0.6150 | 0.7817 | 0.5232 | 0.5195 | **0.7841** | 1.33 | **2.94** |
-| **A** (`legal_chunker`) | `bm25` | 0.5352 | 0.6127 | 0.8146 | 0.4870 | 0.5117 | 0.6938 | 5.85 | 10.42 |
-| **A** (`legal_chunker`) | `hybrid` | 0.5634 | 0.6596 | 0.7817 | 0.5687 | 0.5612 | 0.4509 | 5.51 | 11.68 |
-| **A** (`legal_chunker`) | `hybrid_rerank` *(fail-open)* | 0.5634 | 0.6596 | 0.7817 | 0.5687 | 0.5612 | 0.4509 | 5.95 | 10.81 |
-| **B** (`fixed_800`) | `dense` | 0.5141 | 0.6033 | 0.6362 | 0.5413 | 0.5344 | **0.8059** | 7.51 | 18.98 |
-| **B** (`fixed_800`) | `bm25` | 0.3674 | 0.4484 | 0.5258 | 0.3699 | 0.3603 | 0.6908 | 12.29 | 25.10 |
-| **B** (`fixed_800`) | `hybrid` | 0.4624 | 0.5012 | 0.6350 | 0.4566 | 0.4675 | 0.4915 | 12.29 | 27.49 |
-| **C** (`heading_prepended`) | `dense` | 0.5399 | 0.6432 | 0.7746 | 0.5562 | 0.5382 | 0.7894 | 1.26 | 2.90 |
-| **C** (`heading_prepended`) | `bm25` | 0.4930 | 0.5986 | **0.8357** | 0.4911 | 0.5140 | 0.6975 | 4.93 | 9.04 |
-| **C** (`heading_prepended`) | **`hybrid`** *(best ranking)* | **0.5728** | **0.6690** | 0.8028 | **0.5817** | **0.5615** | 0.4775 | 4.88 | 9.17 |
+| Chunking | Mode | Recall@3 | Recall@5 | Recall@8 | MRR | nDCG@10 | Mode AUROC | Dense Signal AUROC | p50 ms | p95 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A** (`legal_chunker`) | `dense` *(baseline)* | 0.5563 | 0.6150 | 0.7817 | 0.5232 | 0.5195 | **0.7841** | **0.7841** | 1.49 | **4.21** |
+| **A** (`legal_chunker`) | `bm25` | 0.5352 | 0.6127 | 0.8146 | 0.4870 | 0.5117 | 0.6938 | **0.7841** | 7.68 | 15.97 |
+| **A** (`legal_chunker`) | `hybrid` | 0.5634 | 0.6596 | 0.7817 | 0.5687 | 0.5612 | 0.4509 | **0.7841** | 7.05 | 14.76 |
+| **A** (`legal_chunker`) | `hybrid_rerank` *(fail-open)* | 0.5634 | 0.6596 | 0.7817 | 0.5687 | 0.5612 | 0.4509 | **0.7841** | 8.13 | 17.12 |
+| **B** (`fixed_800`) | `dense` | 0.5141 | 0.6033 | 0.6362 | 0.5413 | 0.5344 | **0.8059** | **0.8059** | 8.39 | 20.01 |
+| **B** (`fixed_800`) | `bm25` | 0.3674 | 0.4484 | 0.5258 | 0.3699 | 0.3603 | 0.6908 | **0.8059** | 16.43 | 32.94 |
+| **B** (`fixed_800`) | `hybrid` | 0.4624 | 0.5012 | 0.6350 | 0.4566 | 0.4675 | 0.4915 | **0.8059** | 16.73 | 39.64 |
+| **C** (`heading_prepended`) | `dense` | 0.5399 | 0.6432 | 0.7746 | 0.5562 | 0.5382 | 0.7894 | **0.7894** | 1.44 | **3.35** |
+| **C** (`heading_prepended`) | `bm25` | 0.4930 | 0.5986 | **0.8357** | 0.4911 | 0.5140 | 0.6975 | **0.7894** | 5.19 | 10.90 |
+| **C** (`heading_prepended`) | **`hybrid`** *(best ranking)* | **0.5728** | **0.6690** | 0.8028 | **0.5817** | **0.5615** | 0.4775 | **0.7894** | 5.04 | 10.92 |
+
+#### Paired 95% Bootstrap Confidence Intervals (`hybrid - dense`, `n=71` answerable across `5` contracts, `2,000` resamples, `seed=42`)
+
+| Chunking | Recall@5 Δ [95% CI] | MRR Δ [95% CI] | nDCG@10 Δ [95% CI] | Added p95 ms (<= 50 ms) | Switch Eligible |
+|---|---|---|---|---:|---|
+| **A** (`legal_chunker`) | `+0.0446 [-0.0352, +0.1268]` *(includes 0)* | `+0.0455 [-0.0069, +0.1013]` | **`+0.0417 [+0.0058, +0.0781]`** | `+10.55 ms` (**pass**) | **No** |
+| **B** (`fixed_800`) | `-0.1021 [-0.1901, -0.0293]` | `-0.0846 [-0.1615, -0.0135]` | `-0.0668 [-0.1254, -0.0139]` | `+19.63 ms` (pass) | **No** |
+| **C** (`heading_prepended`) | `+0.0258 [-0.0446, +0.0986]` *(includes 0)* | `+0.0256 [-0.0101, +0.0641]` | `+0.0234 [-0.0062, +0.0542]` | `+7.56 ms` (pass) | **No** |
 
 - **Manual QA set (`evals/datasets/qa_manual.jsonl`):** `0` items (left empty with schema & [label_helper.py](file:///d:/legal/backend/evals/tools/label_helper.py) per master prompt; owner to label ~40 items + 20% re-label agreement).
 
@@ -110,10 +119,10 @@
 |---|---|---|
 | CUAD gold built (`build_cuad_retrieval_gold.py`) & `qa_manual.jsonl` + tooling (`label_helper.py`) | **Passed (CUAD built; manual tooling ready, awaiting owner labels)** | Generated 1,230 items / 30 contracts (`seed=42`); tested `label_helper.py` on `sample-nda-test-document.pdf`; `qa_manual.jsonl` left empty without invented labels |
 | `run_retrieval_eval.py` compares 4 modes & chunking `A/B/C`; `dense+A` baseline recorded before default switch | **Passed (5 contracts)** | `retrieval_eval_5.json` (`12` combinations); `--contracts 10` hit Gemini `429` daily cap |
-| Mode switch rule strictly applied (Section 14) | **Passed (`RETRIEVAL_MODE` kept `"dense"`)** | `A:hybrid` `11.68 ms` p95 is `3.97x` `A:dense` `2.94 ms` (`> 2x` ceiling) |
+| Mode switch rule strictly applied (Task 2.9 Plan Amendment: `<= 50 ms` added p95 + CI excludes 0) | **Passed (`RETRIEVAL_MODE` kept `"dense"`)** | `A:hybrid` added p95 (`+10.55 ms`) passes `<= 50 ms`, **but** `Recall@5 Δ` 95% CI `[-0.0352, +0.1268]` includes zero on `n=71 / 5` contracts |
 | `llm_call_logs` and `GET /api/v1/admin/llm-stats` record telemetry & fallback rate | **Passed** | Verified in `test_llm_telemetry.py` (`2/3` mocked fallback rate, `$0.000135` tracked, `401/403/200` RBAC); live Supabase/Postgres write path static-checked only |
 | Offline CI eval job passes & fails on deliberate regression | **Passed** | `evals.yml` offline run passed (`task-2478`); deliberate regression exited `1`; threshold tests in `test_eval_metrics.py` |
-| Existing suite green; migration downgrade works | **Passed** | Full `pytest` **327 passed**, `ruff` `0` errors, Vitest **27/27 passed**, `d4e5f6a7b8c9` upgrade/downgrade green on SQLite |
+| Existing suite green; migration downgrade works | **Passed** | Full `pytest` **328 passed**, `ruff` `0` errors, Vitest **27/27 passed**, `d4e5f6a7b8c9` upgrade/downgrade green on SQLite |
 
 ---
 
@@ -125,4 +134,4 @@
 - **No local Postgres container / `npm run build`:** Same environment limits as Phase 1 — `d4e5f6a7b8c9` SQLite migration tested while Postgres `tsv`/GIN/RLS SQL was static-checked; `cd frontend && npm run build` stays for local owner run.
 - **Deferred optional Task 2.6:** CUAD recall tuning was skipped cleanly per approved S3 Stage Brief.
 - **CUAD licensing note:** Commit `1a60eae` includes the 5-contract CI fixture subset (`cuad_ci_5*`) derived from CUAD v1 (`CC BY 4.0`); review attribution before pushing publicly.
-- **Next Action Required:** Reply **`"approved S3"`** to authorize starting **S4 (Phase 3)** on branch `phase-3-verification`.
+- **Next Action Required:** Confirm keeping **`RETRIEVAL_MODE="dense"`** (per `Recall@5 Δ` 95% CI `[-0.0352, +0.1268]` including zero on `n=71 / 5` contracts) and authorize starting **S4 (Phase 3)** on `phase-3-verification` under the approved Phase 3 scope (include `3.6`, skip `3.4`/`3.5`).

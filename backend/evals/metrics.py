@@ -7,6 +7,7 @@ exact ROC AUC for abstention scoring, best F1 threshold sweep, and latency perce
 from __future__ import annotations
 
 import math
+import random
 from typing import Any
 
 
@@ -213,13 +214,127 @@ def percentile_ms(values: list[float], q: float) -> float:
     return round(ordered[idx], 4)
 
 
+def _per_query_ir_scores(record: dict[str, Any]) -> tuple[float, float, float]:
+    """Compute (recall_at_5, mrr, ndcg_at_10) for one answerable query record."""
+    retrieved_spans = record.get("retrieved_spans", [])
+    gold_spans = [tuple(g) for g in record.get("gold_spans", [])]
+    all_spans = record.get("all_candidate_spans")
+    return (
+        recall_at_k(retrieved_spans, gold_spans, k=5),
+        reciprocal_rank(retrieved_spans, gold_spans),
+        ndcg_at_k(retrieved_spans, gold_spans, k=10, all_candidate_spans=all_spans),
+    )
+
+
+def paired_bootstrap_ci(
+    baseline_vals: list[float],
+    candidate_vals: list[float],
+    n_boot: int = 2000,
+    seed: int = 42,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """
+    Compute deterministic paired bootstrap 95% confidence interval for
+    candidate - baseline over aligned per-query measurements.
+    """
+    if len(baseline_vals) != len(candidate_vals):
+        raise ValueError("baseline_vals and candidate_vals must have equal length.")
+    n = len(baseline_vals)
+    if n == 0:
+        return {
+            "n": 0,
+            "n_boot": n_boot,
+            "seed": seed,
+            "mean_baseline": 0.0,
+            "mean_candidate": 0.0,
+            "mean_diff": 0.0,
+            "ci_low": 0.0,
+            "ci_high": 0.0,
+            "excludes_zero": False,
+        }
+
+    diffs = [float(b) - float(a) for a, b in zip(baseline_vals, candidate_vals, strict=True)]
+    observed_diff = sum(diffs) / n
+    mean_base = sum(float(a) for a in baseline_vals) / n
+    mean_cand = sum(float(b) for b in candidate_vals) / n
+
+    rng = random.Random(seed)
+    boot_means: list[float] = []
+    for _ in range(n_boot):
+        total = 0.0
+        for _ in range(n):
+            total += diffs[rng.randrange(n)]
+        boot_means.append(total / n)
+    boot_means.sort()
+
+    low_idx = max(0, min(n_boot - 1, int((alpha / 2.0) * (n_boot - 1))))
+    high_idx = max(0, min(n_boot - 1, int((1.0 - alpha / 2.0) * (n_boot - 1))))
+    ci_low = boot_means[low_idx]
+    ci_high = boot_means[high_idx]
+    return {
+        "n": n,
+        "n_boot": n_boot,
+        "seed": seed,
+        "mean_baseline": round(mean_base, 4),
+        "mean_candidate": round(mean_cand, 4),
+        "mean_diff": round(observed_diff, 4),
+        "ci_low": round(ci_low, 4),
+        "ci_high": round(ci_high, 4),
+        "excludes_zero": bool(ci_low > 0.0 or ci_high < 0.0),
+    }
+
+
+def paired_retrieval_bootstrap(
+    baseline_records: list[dict[str, Any]],
+    candidate_records: list[dict[str, Any]],
+    n_boot: int = 2000,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """
+    Pair answerable queries between baseline (dense) and candidate (hybrid) runs
+    and compute 95% bootstrap CIs for Recall@5, MRR, and nDCG@10 differences.
+    """
+    base_by_id = {
+        str(r.get("id", idx)): r
+        for idx, r in enumerate(baseline_records)
+        if r.get("answerable") and r.get("gold_spans")
+    }
+    cand_by_id = {
+        str(r.get("id", idx)): r
+        for idx, r in enumerate(candidate_records)
+        if r.get("answerable") and r.get("gold_spans")
+    }
+    common_ids = [qid for qid in base_by_id if qid in cand_by_id]
+
+    base_r5, base_mrr, base_ndcg = [], [], []
+    cand_r5, cand_mrr, cand_ndcg = [], [], []
+    for qid in common_ids:
+        b_r5, b_mrr, b_ndcg = _per_query_ir_scores(base_by_id[qid])
+        c_r5, c_mrr, c_ndcg = _per_query_ir_scores(cand_by_id[qid])
+        base_r5.append(b_r5)
+        base_mrr.append(b_mrr)
+        base_ndcg.append(b_ndcg)
+        cand_r5.append(c_r5)
+        cand_mrr.append(c_mrr)
+        cand_ndcg.append(c_ndcg)
+
+    return {
+        "n_answerable": len(common_ids),
+        "n_boot": n_boot,
+        "seed": seed,
+        "recall_at_5": paired_bootstrap_ci(base_r5, cand_r5, n_boot=n_boot, seed=seed),
+        "mrr": paired_bootstrap_ci(base_mrr, cand_mrr, n_boot=n_boot, seed=seed),
+        "ndcg_at_10": paired_bootstrap_ci(base_ndcg, cand_ndcg, n_boot=n_boot, seed=seed),
+    }
+
+
 def aggregate_retrieval_results(
     query_records: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """
     Aggregate per-query retrieval outputs into standard Phase 2 summary metrics:
-    Recall@3, @5, @8, MRR, nDCG@10 (across answerable queries), abstention AUROC,
-    and latency p50/p95 ms across all queries.
+    Recall@3, @5, @8, MRR, nDCG@10 (across answerable queries), dual abstention
+    AUROCs (mode score + dense top-chunk similarity), and latency p50/p95 ms.
     """
     answerable = [q for q in query_records if q.get("answerable") and q.get("gold_spans")]
     latencies = [float(q.get("latency_ms", 0.0)) for q in query_records]
@@ -267,10 +382,21 @@ def aggregate_retrieval_results(
     ]
     abstention_summary = compute_abstention_metrics(abstention_pairs)
 
+    dense_signal_pairs = [
+        (
+            float(q["dense_top_score"] if q.get("dense_top_score") is not None else q.get("top_score", 0.0)),
+            bool(q.get("answerable", False)),
+        )
+        for q in query_records
+        if q.get("dense_top_score") is not None or q.get("top_score") is not None
+    ]
+    abstention_dense_summary = compute_abstention_metrics(dense_signal_pairs)
+
     return {
         **retrieval_summary,
         "total_queries": len(query_records),
         "abstention": abstention_summary,
+        "abstention_dense_signal": abstention_dense_summary,
         "latency_ms": {
             "p50": percentile_ms(latencies, 0.50),
             "p95": percentile_ms(latencies, 0.95),

@@ -178,6 +178,17 @@ def test_bm25_and_hybrid_modes_isolate_documents_and_score_keywords(retrieval_db
     assert all(item.rrf_score is not None for item in hybrid_res)
     assert "5,00,000" in hybrid_res[0].chunk_text
 
+    # Abstention signal uses dense top-chunk similarity even when retrieving in hybrid mode
+    dense_top = retrieve(
+        db=db,
+        document_id=doc_a.id,
+        query="invoice 5,00,000 payment",
+        k=1,
+        mode="dense",
+        embedding_service=embed_svc,
+    )[0].score
+    assert all(item.abstention_score == pytest.approx(dense_top) for item in hybrid_res)
+
 
 def test_hybrid_rerank_uses_cross_encoder_and_fails_open(retrieval_db):
     """hybrid_rerank reorders via CrossEncoder when present and fails open to hybrid if missing."""

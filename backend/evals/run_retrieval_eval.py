@@ -37,7 +37,7 @@ from app.services.retrieval_service import (  # noqa: E402
     rank_bm25_texts,
     reciprocal_rank_fusion,
 )
-from evals.metrics import aggregate_retrieval_results  # noqa: E402
+from evals.metrics import aggregate_retrieval_results, paired_retrieval_bootstrap  # noqa: E402
 
 EMBED_MODEL_NAME = "models/gemini-embedding-001"
 DEFAULT_CACHE_PATH = BACKEND_DIR / "evals" / "fixtures" / "embeddings" / "gemini_cache.json"
@@ -220,15 +220,15 @@ def _cosine_normalized(vec_a: list[float], vec_b: list[float]) -> float:
     return max(0.0, min(1.0, (cos + 1.0) / 2.0))
 
 
-def _evaluate_query_in_memory(
+def _evaluate_query_with_signals(
     query: str,
     query_vec: list[float],
     chunks: list[dict[str, Any]],
     chunk_vecs: list[list[float]],
     mode: str,
     top_k: int,
-) -> tuple[list[dict[str, Any]], float, bool]:
-    """Run one retrieval mode over in-memory document chunks and return (ranked, latency_ms, rerank_ok)."""
+) -> tuple[list[dict[str, Any]], float, bool, float]:
+    """Run one retrieval mode and return (ranked, latency_ms, rerank_ok, dense_top_score)."""
     t0 = time.perf_counter()
     rerank_active = False
 
@@ -237,6 +237,7 @@ def _evaluate_query_in_memory(
         for idx, c_vec in enumerate(chunk_vecs)
     ]
     dense_scored.sort(key=lambda pair: (-pair[1], pair[0]))
+    dense_top_score = float(dense_scored[0][1]) if dense_scored else 0.0
 
     if mode == "dense":
         selected = [
@@ -248,7 +249,7 @@ def _evaluate_query_in_memory(
             }
             for idx, score in dense_scored[:top_k]
         ]
-        return selected, (time.perf_counter() - t0) * 1000.0, False
+        return selected, (time.perf_counter() - t0) * 1000.0, False, dense_top_score
 
     bm25_raw = rank_bm25_texts(query, [c["indexed_text"] for c in chunks])
     bm25_positive = [(idx, s) for idx, s in bm25_raw if s > 0.0]
@@ -263,7 +264,7 @@ def _evaluate_query_in_memory(
             }
             for idx, score in bm25_positive[:top_k]
         ]
-        return selected, (time.perf_counter() - t0) * 1000.0, False
+        return selected, (time.perf_counter() - t0) * 1000.0, False, dense_top_score
 
     # hybrid & hybrid_rerank: RRF over top-20 dense + top-20 positive BM25
     dense_top = [str(idx) for idx, _ in dense_scored[:20]]
@@ -281,7 +282,7 @@ def _evaluate_query_in_memory(
             }
             for idx_s, rrf_score in fused[:top_k]
         ]
-        return selected, (time.perf_counter() - t0) * 1000.0, False
+        return selected, (time.perf_counter() - t0) * 1000.0, False, dense_top_score
 
     # hybrid_rerank: attempt local cross-encoder over top-20 hybrid candidates (fail-open)
     candidates = []
@@ -311,7 +312,27 @@ def _evaluate_query_in_memory(
         }
         for rc in reranked
     ]
-    return selected, (time.perf_counter() - t0) * 1000.0, rerank_active
+    return selected, (time.perf_counter() - t0) * 1000.0, rerank_active, dense_top_score
+
+
+def _evaluate_query_in_memory(
+    query: str,
+    query_vec: list[float],
+    chunks: list[dict[str, Any]],
+    chunk_vecs: list[list[float]],
+    mode: str,
+    top_k: int,
+) -> tuple[list[dict[str, Any]], float, bool]:
+    """Run one retrieval mode over in-memory document chunks and return (ranked, latency_ms, rerank_ok)."""
+    selected, lat_ms, rerank_ok, _dense_top = _evaluate_query_with_signals(
+        query=query,
+        query_vec=query_vec,
+        chunks=chunks,
+        chunk_vecs=chunk_vecs,
+        mode=mode,
+        top_k=top_k,
+    )
+    return selected, lat_ms, rerank_ok
 
 
 def evaluate_dataset(
@@ -340,6 +361,7 @@ def evaluate_dataset(
         items_by_doc.setdefault(str(item["doc_id"]), []).append(item)
 
     matrix: dict[str, dict[str, Any]] = {}
+    records_by_key: dict[str, list[dict[str, Any]]] = {}
     for variant in chunking_variants:
         doc_chunks: dict[str, list[dict[str, Any]]] = {}
         doc_chunk_vecs: dict[str, list[list[float]]] = {}
@@ -369,7 +391,7 @@ def evaluate_dataset(
                 all_spans = [(c["start_char"], c["end_char"]) for c in chunks]
                 for item in doc_items:
                     q_text = str(item["query"])
-                    ranked, lat_ms, rerank_ok = _evaluate_query_in_memory(
+                    ranked, lat_ms, rerank_ok, dense_top_score = _evaluate_query_with_signals(
                         query=q_text,
                         query_vec=query_vec_map[q_text],
                         chunks=chunks,
@@ -387,20 +409,49 @@ def evaluate_dataset(
                             "retrieved_spans": [(r["start_char"], r["end_char"]) for r in ranked],
                             "all_candidate_spans": all_spans,
                             "top_score": ranked[0]["score"] if ranked else 0.0,
+                            "dense_top_score": dense_top_score,
                             "latency_ms": lat_ms,
                         }
                     )
 
+            records_by_key[key] = per_query_records
             agg = aggregate_retrieval_results(per_query_records)
             agg["chunking"] = variant
             agg["mode"] = mode
             agg["rerank_active"] = rerank_ever_active
             matrix[key] = agg
 
+    paired_comparisons: dict[str, dict[str, Any]] = {}
+    for variant in chunking_variants:
+        dense_key = f"{variant}:dense"
+        hybrid_key = f"{variant}:hybrid"
+        if dense_key in records_by_key and hybrid_key in records_by_key:
+            boot = paired_retrieval_bootstrap(records_by_key[dense_key], records_by_key[hybrid_key])
+            dense_p95 = float(matrix[dense_key]["latency_ms"]["p95"])
+            hybrid_p95 = float(matrix[hybrid_key]["latency_ms"]["p95"])
+            added_p95 = round(hybrid_p95 - dense_p95, 4)
+            recall_ci = boot["recall_at_5"]
+            recall_gain_excludes_zero = bool(recall_ci["ci_low"] > 0.0)
+            within_50ms_gate = bool(added_p95 <= 50.0)
+            paired_comparisons[f"{variant}:hybrid_vs_dense"] = {
+                "chunking": variant,
+                "contracts_count": len(items_by_doc),
+                **boot,
+                "dense_p95_ms": round(dense_p95, 4),
+                "hybrid_p95_ms": round(hybrid_p95, 4),
+                "added_p95_ms": added_p95,
+                "latency_within_50ms_gate": within_50ms_gate,
+                "recall_at_5_gain_ci_excludes_zero": recall_gain_excludes_zero,
+                "abstention_auroc_mode": matrix[hybrid_key]["abstention"]["auroc"],
+                "abstention_auroc_dense_signal": matrix[hybrid_key]["abstention_dense_signal"]["auroc"],
+                "switch_eligible": bool(recall_gain_excludes_zero and within_50ms_gate),
+            }
+
     return {
         "contracts_count": len(items_by_doc),
         "queries_count": len(items),
         "matrix": matrix,
+        "paired_comparisons": paired_comparisons,
     }
 
 
@@ -441,18 +492,43 @@ def format_markdown_table(cuad_report: dict[str, Any], manual_report: dict[str, 
         "",
         "## CUAD-Derived Retrieval Matrix",
         "",
-        "| Chunking | Mode | Recall@3 | Recall@5 | Recall@8 | MRR | nDCG@10 | Abstention AUROC | p50 ms | p95 ms |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Chunking | Mode | Recall@3 | Recall@5 | Recall@8 | MRR | nDCG@10 | Mode AUROC | Dense Signal AUROC | p50 ms | p95 ms |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for _key, row in cuad_report["matrix"].items():
         auroc = row["abstention"]["auroc"]
+        dense_auroc = row.get("abstention_dense_signal", {}).get("auroc")
         auroc_str = f"{auroc:.4f}" if auroc is not None else "n/a"
+        dense_auroc_str = f"{dense_auroc:.4f}" if dense_auroc is not None else "n/a"
         lines.append(
             f"| {row['chunking']} | {row['mode']} | {row['recall_at_3']:.4f} | "
             f"{row['recall_at_5']:.4f} | {row['recall_at_8']:.4f} | {row['mrr']:.4f} | "
-            f"{row['ndcg_at_10']:.4f} | {auroc_str} | "
+            f"{row['ndcg_at_10']:.4f} | {auroc_str} | {dense_auroc_str} | "
             f"{row['latency_ms']['p50']:.2f} | {row['latency_ms']['p95']:.2f} |"
         )
+    paired = cuad_report.get("paired_comparisons") or {}
+    if paired:
+        lines.extend(
+            [
+                "",
+                "## Paired Bootstrap 95% CIs & Default Switch Check (Hybrid vs Dense)",
+                "",
+                "| Chunking | n (answerable / contracts) | Recall@5 Delta [95% CI] | MRR Delta [95% CI] | nDCG@10 Delta [95% CI] | Added p95 ms (<= 50 ms) | Switch Eligible |",
+                "|---|---:|---|---|---|---:|---|",
+            ]
+        )
+        for _comp_key, comp in paired.items():
+            r5 = comp["recall_at_5"]
+            mrr = comp["mrr"]
+            ndcg = comp["ndcg_at_10"]
+            lines.append(
+                f"| {comp['chunking']} | {comp['n_answerable']} / {comp['contracts_count']} | "
+                f"{r5['mean_diff']:+.4f} [{r5['ci_low']:+.4f}, {r5['ci_high']:+.4f}] | "
+                f"{mrr['mean_diff']:+.4f} [{mrr['ci_low']:+.4f}, {mrr['ci_high']:+.4f}] | "
+                f"{ndcg['mean_diff']:+.4f} [{ndcg['ci_low']:+.4f}, {ndcg['ci_high']:+.4f}] | "
+                f"{comp['added_p95_ms']:+.2f} ({'pass' if comp['latency_within_50ms_gate'] else 'fail'}) | "
+                f"{'yes' if comp['switch_eligible'] else 'no'} |"
+            )
     if manual_report is not None and manual_report.get("queries_count", 0) > 0:
         lines.extend(
             [
