@@ -9,7 +9,7 @@ Last updated: 2026-12-09   Agent session: S3
 | S0 verification | n/a (verified on fix/pre-deployment-security-and-ops-hardening @ 71ee9c1) | done | yes | S0_VERIFICATION_REPORT.md |
 | S1 Phase 0 | phase-0-stabilize | done | yes | reports/PHASE_0_REPORT.md |
 | S2 Phase 1 | phase-1-explanations | done | yes | reports/PHASE_1_REPORT.md |
-| S3 Phase 2 | phase-2-retrieval-evals | in progress | | reports/PHASE_2_REPORT.md |
+| S3 Phase 2 | phase-2-retrieval-evals | done (awaiting owner review) | | reports/PHASE_2_REPORT.md |
 | S4 Phase 3 | phase-3-verification | not started | | reports/PHASE_3_REPORT.md |
 
 ## Task log
@@ -35,13 +35,21 @@ Last updated: 2026-12-09   Agent session: S3
 | 1.7 | Add Celery batch simplification task `comprehension_tasks.py` and register in `celery_app.py` (`B11`) | done | d911982 | `test_comprehension_worker.py` passed | Targets severities in `SIMPLIFY_BATCH_SEVERITIES`; tracks state on `AutomationRun` |
 | 1.8 | Add `FaithfulnessBadge`, `PlainEnglishPanel`, `OutlineRail`, Pane 1 `<mark data-testid="pane-1-span-highlight">`, and API client methods | done | 3079f48, 2eb553d | Frontend `tsc`, `eslint`, `vitest`: 12 files, 27 passed (`8.70s`; `+4` new test files / `+6` tests) | Reused `Badge`/`Button`/`Skeleton`; gated `unverified` behind user reveal; `npm run build` not verified in sandbox |
 | 1.9 | Create `explain_faults.jsonl`, `run_phase1_eval.py`, and capture live 6-doc acceptance snapshot (`phase1_acceptance.json`) | done | d17b1f1 | 7 Phase 1 backend test files: 21 passed (`21.01s`); L1 benchmark: `12/12` caught (`0/8` FP); 6-doc live eval: `97.78%` (`44/45`) linked | Gemini-only live environment (`judge_tier="none"`); see `PHASE_1_REPORT.md` |
+| 2.1 | Add `llm_call_logs` model & migration `d4e5f6a7b8c9` (`+` PG `tsv`/GIN & RLS), Core `llm_telemetry`, `B9` `_logged_call`, `admin_metrics` `/llm-stats`, Phase 2 config flags | done | 86dd5b7, e3ae4d0 | `test_retrieval_migration.py` + `test_llm_telemetry.py` + `test_analysis_final_write.py` passed (`0` failures) | Core SQL inserts avoid ORM commit interference; `LLM_CALL_LOGGING=True` |
+| 2.2 | Build `evals/` harness (`metrics.py`, `category_queries.yaml`, `build_cuad_retrieval_gold.py`, `run_retrieval_eval.py`, `label_helper.py`, empty `qa_manual.jsonl`) | done | 9878dab | `test_eval_metrics.py`: 5 passed (`4.32s`); built 1,230 CUAD gold items (`seed=42`, 30 contracts); verified `label_helper.py` | Manual `qa_manual.jsonl` left empty for owner labeling |
+| 2.3 | Implement `retrieval_service.py` (`dense`, `bm25`, RRF `hybrid`, fail-open `hybrid_rerank`), `ChatService.retrieve_chunks`, and flagged `chat.py` wiring (`B6`/`B8`/`B16`) | done | 42a5eb4, 1a60eae | `test_retrieval_service.py` + `test_chat_retrieval_flag.py` + `test_comprehension_isolation.py` + chat regression: 17 passed (`61.79s`) | Pinned `rank-bm25==0.2.2`, `PyYAML==6.0.4`; isolated `sentence-transformers` in `requirements-ml.txt`; `RETRIEVAL_MODE` kept `"dense"` |
+| 2.4 | Evaluate chunking variants `A` (`legal_chunker`), `B` (`fixed_800`), `C` (`heading_prepended`) across modes | done | 1a60eae | `run_retrieval_eval.py --contracts 5`: 205 queries x 3 chunkings x 4 modes (real cached Gemini embeddings) | Production chunking unchanged; `C:hybrid` led Recall@5 (`0.6690`) vs `A:dense` (`0.6150`) |
+| 2.5 | Add and run `run_long_doc_benchmark.py` for ~50-page and ~100-page concatenated CUAD documents (`S1`, `S2`, `S3`) | done | 9878dab, 1a60eae | Completed `50_pages` (`156.7k` chars) & `100_pages` (`460.5k` chars) on 25 queries (`long_doc_benchmark.json`) | At 50p `S3` Recall@5 `0.3267` > `S2` `0.2400`; at 100p `S2` `0.2400` > un-reranked `S3` `0.1600` |
+| 2.6 | Optional CUAD recall experiment | deferred | — | — | Deferred per approved S3 Stage Brief |
+| 2.7 | Add offline CI `.github/workflows/evals.yml`, `thresholds.yaml`, and 5-contract cached fixtures | done | 1a60eae | Offline CI gate passed on `cuad_ci_5`; exited `1` on deliberate regression (`min_recall_at_5=0.99`) | Thresholds derived strictly from measured 5-contract baseline (`tolerance: 0.02`) |
+| 2.8 | Run migration, isolation, full backend & frontend verification suites, and publish `PHASE_2_REPORT.md` | done | *(this commit)* | Ruff `0` errors; Full pytest: `327 passed` (`200.39s`, `83%` cov); Fast CI: `296 passed` (`112.74s`, `80.26%` cov); Frontend: `tsc`/`eslint` `0` errors, Vitest `12 files / 27 passed` (`18.54s`) | `npm run build` not verified in agent environment |
 
 ## Metrics ledger (measured values only)
 | Metric | How measured | Baseline | After | Phase |
 |---|---|---|---|---|
-| Backend tests (count, runtime) | `.\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing --tb=short -q` | 286 passed, 448.03 s (44 `test_*.py` files) | Phase 0: 288 passed, 138.87 s; Phase 1: 309 passed, 155.33 s (fast CI `-m "not slow and not postgres"`: 278 passed, 31 deselected, 58.78 s) | 0 to 3 |
-| Backend line coverage | `pytest --cov=app` | 82% (4,903 stmts, 861 miss) | Phase 0: 83% (4,996 stmts, 860 miss); Phase 1: 83% (6,014 stmts, 1,029 miss; fast CI: 79.65%) | 0 to 3 |
-| Frontend tests & lint | `npx tsc --noEmit && npm run lint && npm test` | 18 passed (6 files), lint clean; `npm run build` failed in offline proxy | Phase 0: 21 passed (8 files, 20.82 s); Phase 1: 27 passed (12 files, 8.70 s), `tsc` + `eslint` clean; `npm run build` not verified in agent environment | 0 to 3 |
+| Backend tests (count, runtime) | `.\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing --tb=short -q` | 286 passed, 448.03 s (44 `test_*.py` files) | Phase 0: 288 passed, 138.87 s; Phase 1: 309 passed, 155.33 s; Phase 2: 327 passed, 200.39 s (fast CI `-m "not slow and not postgres"`: 296 passed, 31 deselected, 112.74 s) | 0 to 3 |
+| Backend line coverage | `pytest --cov=app` | 82% (4,903 stmts, 861 miss) | Phase 0: 83% (4,996 stmts, 860 miss); Phase 1: 83% (6,014 stmts, 1,029 miss); Phase 2: 83% (6,506 stmts, 1,088 miss; fast CI: 80.26%) | 0 to 3 |
+| Frontend tests & lint | `npx tsc --noEmit && npm run lint && npm test` | 18 passed (6 files), lint clean; `npm run build` failed in offline proxy | Phase 0: 21 passed (8 files); Phase 1 & 2: 27 passed (12 files, 18.54 s), `tsc` + `eslint` clean; `npm run build` not verified in agent environment | 0 to 3 |
 | CUAD micro P / R / F1 (30 contracts, seed 42) | `scripts/evaluate_contracts.py --cuad-path ./data/CUAD_v1.json --num-contracts 30 --seed 42` | 0.8357 / 0.5801 / 0.6848 (`cuad_real_30_benchmark.json`) | 0.8299 / 0.5801 / 0.6829 (Tier 2 `gemini-3.1-flash-lite`, `cuad_real_30_phase0_rerun.json`) | 0, 2 (optional) |
 | CUAD macro F1, non-zero categories | `cuad_real_30_benchmark.json` vs `cuad_real_30_phase0_rerun.json` | 0.5354, 31 of 41 | 0.5444, 30 of 41 | 0, 2 (optional) |
 | CUAD held-out micro F1 (different seed) | `evaluate_contracts.py` | | | 2 (optional) |
@@ -51,12 +59,12 @@ Last updated: 2026-12-09   Agent session: S3
 | Sentences verified / needs review / unverified (%) | `phase1_acceptance.json` verdicts + clause statuses | — | Sentences: `55.6%` supported (`25/45`), `44.4%` unsupported (`20/45`). Live clause status (Gemini-only, `judge_tier="none"`): `0.0%` verified (`0/24`), `20.8%` needs_review (`5/24`), `79.2%` unverified (`19/24`); distinct-tier L2 `verified` flow verified under mocks | 1 |
 | L1 fault detection rate (%) and false positives | `explain_faults.jsonl` (`run_phase1_eval.py`) | — | `100.0%` (`12/12` seeded faults caught), `0.0%` false positives (`0/8` faithful controls) | 1 |
 | Explanation latency p50 / p95 (s), by tier | `run_phase1_eval.py` timing (`llm_call_logs` deferred to Phase 2) | — | Gemini (`n=22`): p50 `1.4396 s` / p95 `14.1971 s`; Rules fallback (`n=2`): p50 `3.7007 s` / p95 `3.7215 s` | 1 |
-| Recall@5, MRR, nDCG@10: dense baseline | `run_retrieval_eval.py` | | | 2 |
-| Recall@5, MRR, nDCG@10: best mode | `run_retrieval_eval.py` | | | 2 |
-| Abstention AUROC | `run_retrieval_eval.py` | | | 2 |
-| Retrieval p95 latency per mode (ms) | `run_retrieval_eval.py` | | | 2 |
-| Long-doc results (50 and 100 pages) | `run_long_doc_benchmark.py` | | | 2 |
-| LLM fallback rate (%), avg est. cost per document | `llm_call_logs` | | | 2 |
+| Recall@5, MRR, nDCG@10: dense baseline | `run_retrieval_eval.py` (5 CUAD contracts, 205 queries, cached Gemini embeddings; `--contracts 10` blocked by `429` daily cap) | `A:dense`: Recall@5 `0.6150`, MRR `0.5232`, nDCG@10 `0.5195` (`evals/reports/retrieval_eval_5.json`) | Unchanged (`RETRIEVAL_MODE` kept `"dense"` per Section 14 `<= 2x` p95 rule); `qa_manual.jsonl` awaiting owner labels | 2 |
+| Recall@5, MRR, nDCG@10: best mode | `run_retrieval_eval.py` (5 CUAD contracts, real cached embeddings) | `A:dense` (`0.6150` / `0.5232` / `0.5195`) | `A:hybrid`: `0.6596` / `0.5687` / `0.5612`; `C:hybrid` (eval-only chunking): `0.6690` / `0.5817` / `0.5615` | 2 |
+| Abstention AUROC | `run_retrieval_eval.py` (`71` answerable vs `134` unanswerable across 5 contracts) | `A:dense`: `0.7841` | Best: `B:dense` `0.8059`, `C:dense` `0.7894`, `A:bm25` `0.6938`, `A:hybrid` (RRF rank-only) `0.4509` | 2 |
+| Retrieval p95 latency per mode (ms) | `run_retrieval_eval.py` (`5` contracts, Variant `A`) | `A:dense`: `2.94 ms` | `A:bm25`: `10.42 ms`; `A:hybrid`: `11.68 ms`; `A:hybrid_rerank` *(fail-open to hybrid)*: `10.81 ms` | 2 |
+| Long-doc results (50 and 100 pages) | `run_long_doc_benchmark.py` (`25` shifted CUAD queries) | `50p S2 dense`: Recall@5 `0.2400`, nDCG@10 `0.1633`, p95 `14.44 ms` (`3,221` tok); `100p S2 dense`: `0.2400` / `0.1369`, p95 `21.63 ms` (`3,419` tok) | `50p S3 hybrid` *(fail-open)*: Recall@5 `0.3267`, nDCG@10 `0.1752`, p95 `38.46 ms`; `100p S3 hybrid`: `0.1600` / `0.1037`, p95 `61.68 ms`; `S1` whole-doc `39,167`/`115,131` tok | 2 |
+| LLM fallback rate (%), avg est. cost per document | `llm_call_logs` & `GET /api/v1/admin/llm-stats` | Not tracked prior to Phase 2 | Verified via `test_llm_telemetry.py` (`66.67%` [`2/3`] mocked fallback rate, `$0.000135` per Gemini mocked call); live multi-doc `llm_call_logs` rate accumulates in production | 2 |
 | Citation-fault detection and false-positive rate (%) | `run_citation_eval.py` | | | 3 |
 | Mean reading grade, source to explained | `readability_service` | | | 3 |
 | Study accuracy and time (optional) | `analyze_study.py` | | | 3 |
@@ -78,7 +86,7 @@ Last updated: 2026-12-09   Agent session: S3
   11. Install `rank-bm25` + `PyYAML` into `backend/.venv` (pinned in `backend/requirements.txt` `B16`), keep `sentence-transformers` isolated to `backend/requirements-ml.txt`, test `<rev_p2>` upgrade/downgrade against temporary SQLite DBs only (Postgres `document_chunks.tsv` + RLS checked statically), build `evals/tools/label_helper.py` + empty `qa_manual.jsonl` for manual owner labeling, run live Gemini embeddings starting with `--contracts 10` (`30` if quota/RPM permits), and defer optional Task 2.6 unless time/quota permit after core tasks pass.
 
 ## Open questions for the owner
-- S3 (Phase 2) in progress on `phase-2-retrieval-evals`; owner to label ~40 items in `backend/evals/datasets/qa_manual.jsonl` (using `evals/tools/label_helper.py`) and run `cd frontend && npm run build` locally.
+- S3 (Phase 2) complete on `phase-2-retrieval-evals`; awaiting owner `"approved S3"` sign-off before starting S4 (`phase-3-verification`), owner manual labeling of ~40 items in `backend/evals/datasets/qa_manual.jsonl` (`label_helper.py`), and local owner execution of `cd frontend && npm run build`.
 
 ## Discovered issues (out of scope)
 - Frontend `npm run build`: **not verified in agent environment** (`next/font/google` could not fetch `IBM Plex Sans` and `Newsreader` from `https://fonts.googleapis.com` in this proxy/offline environment during S0; owner will run locally).
@@ -86,4 +94,6 @@ Last updated: 2026-12-09   Agent session: S3
 - `"Sample contract text."` placeholder fallback also exists in `llm_service.py` (L725) and `compliance_service.py` (L91) in addition to `analysis.py` (L191, L297).
 - No local Postgres instance in the agent environment (`docker-compose.yml` has no Postgres container and `.env` `DATABASE_URL` targets remote Supabase); `c3d4e5f6a7b8` upgrade/downgrade tests ran on fresh temporary SQLite databases, while conditional Postgres RLS DDL matched `b2c3d4e5f6a7` statically.
 - Live L2 judge inactive in sandbox (`OLLAMA_BASE_URL` unreachable via local proxy and `ANTHROPIC_API_KEY` empty), leaving `judge_tier="none"` (`status` capped at `needs_review`) during live `run_phase1_eval.py`; distinct-tier L2 verification is tested with mocks.
-- Per-call token telemetry (`llm_call_logs`) is scoped to Phase 2 Task 2.1, so per-explanation token counts are not recorded yet.
+- Per-call token telemetry (`llm_call_logs`) implemented in Phase 2 (`86dd5b7`, `e3ae4d0`); live `c3d4e5f6a7b8` and `d4e5f6a7b8c9` Postgres DDL (including `document_chunks.tsv` generated `tsvector` + GIN index) still unexecuted against a real local Postgres instance until development Postgres is attached.
+- Google AI Studio free-tier `429` daily rate limit blocked scaling `run_retrieval_eval.py` from `5` contracts (`507` cached real embeddings) to `10` contracts during S3; cached vectors remain saved in `evals/fixtures/embeddings/gemini_cache.json` for incremental continuation.
+- `sentence-transformers` is isolated in `backend/requirements-ml.txt` (not installed in default `.venv`), so live evals exercised fail-open `hybrid_rerank -> hybrid`; real cross-encoder rerank accuracy/latency delta requires installing `requirements-ml.txt` and checking host RAM (`Render`).
