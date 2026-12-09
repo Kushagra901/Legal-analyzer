@@ -426,3 +426,37 @@ class ExplanationFeedback(Base):
 
     explanation = relationship("ClauseExplanation", back_populates="feedback_items")
 
+
+class LLMCallLog(Base):
+    """
+    SQLAlchemy model representing the llm_call_logs table.
+    Stores anonymized per-call LLM telemetry (never prompts or document text).
+    """
+    __tablename__ = "llm_call_logs"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    request_id: str | None = Column(String(128), nullable=True, index=True)
+    document_id = Column(
+        GUID,
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    user_id = Column(
+        GUID,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    task: str = Column(String(64), nullable=False)
+    tier_used: str = Column(String(32), nullable=False, index=True)
+    fallback_depth: int = Column(Integer, nullable=False, default=0)
+    attempted_tiers = Column(JSON, nullable=False, default=list)
+    latency_ms: int = Column(Integer, nullable=False, default=0)
+    input_tokens: int = Column(Integer, nullable=False, default=0)
+    output_tokens: int = Column(Integer, nullable=False, default=0)
+    est_cost_usd: float | None = Column(Float, nullable=True)
+    success: bool = Column(Boolean, nullable=False, default=True)
+    error_type: str | None = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+

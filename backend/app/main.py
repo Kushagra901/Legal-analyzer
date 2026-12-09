@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api.v1.routers import admin, analytics, auth, documents, reports, system
+from app.api.v1.routers import admin, admin_metrics, analytics, auth, documents, reports, system
 from app.api.v1.routers.documents.crud import list_documents, upload_document
 from app.core.config import settings
 from app.core.limiter import limiter, rate_limit_exceeded_handler
@@ -92,6 +92,7 @@ app.add_api_route(
 app.include_router(documents.router, prefix="/api/v1/documents", tags=["Documents"])
 app.include_router(reports.router, prefix="/api/v1/reports", tags=["Reports"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["Administration"])
+app.include_router(admin_metrics.router, prefix="/api/v1/admin", tags=["Administration"])
 app.include_router(system.router, prefix="/api/v1/system", tags=["System"])
 app.include_router(analytics.router, prefix="/api/v1/analytics", tags=["Analytics"])
 app.include_router(create_mcp_router(), prefix="/mcp", tags=["MCP"])

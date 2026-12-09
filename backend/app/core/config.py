@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     FAITHFULNESS_REVIEW_MIN: float = 0.60
     SIMPLIFY_BATCH_SEVERITIES: str = "MEDIUM,HIGH"
 
+    # Phase 2: Retrieval + LLM Telemetry Feature Flags
+    RETRIEVAL_MODE: str = "dense"
+    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    LLM_CALL_LOGGING: bool = True
+
     def validate_production_secrets(self) -> None:
         """
         Validates that critical security secrets are not left as defaults in production.

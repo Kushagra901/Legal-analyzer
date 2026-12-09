@@ -6,13 +6,23 @@ import json
 import logging
 import re
 import uuid
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 import httpx
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from app.core.config import settings
 from app.models.schemas import ClauseCategory
+from app.services.llm_telemetry import (
+    mark_tier_attempted,
+    record_rule_fallback,
+    record_token_usage,
+    telemetry_context,
+    track_llm_call,
+)
+
+T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +275,21 @@ class LLMService:
         self.claude_model = "claude-3-5-sonnet-20241022"
         self.ollama_base_url = settings.OLLAMA_BASE_URL or "http://localhost:11434"
         self.ollama_timeout = 120.0
+
+    def _logged_call(
+        self,
+        tier: str,
+        fn: Callable[[], T],
+        task: str | None = None,
+        model: str | None = None,
+    ) -> T:
+        """
+        Execute an LLM transport callable under central telemetry instrumentation.
+        Records timing, tier, fallback depth, token counts, and error class without
+        ever storing prompt or document content or masking caller exceptions.
+        """
+        with track_llm_call(tier=tier, task=task, model=model):
+            return fn()
 
     def _sanitize_input(self, text: str) -> str:
         """
@@ -546,14 +571,23 @@ class LLMService:
         """
         Call Claude 3.5 Sonnet / Haiku API for structured JSON response.
         """
-        data = self._execute_claude_request(system_instruction, user_content)
-        content = data.get("content", [])
-        if content and len(content) > 0:
-            text_response = content[0].get("text", "")
-            cleaned_text = re.sub(r"^```json\s*", "", text_response.strip(), flags=re.MULTILINE)
-            cleaned_text = re.sub(r"```$", "", cleaned_text.strip(), flags=re.MULTILINE).strip()
-            return json.loads(cleaned_text)
-        raise ValueError("Invalid content structure in Claude API response")
+        def _invoke() -> dict:
+            data = self._execute_claude_request(system_instruction, user_content)
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if isinstance(usage, dict):
+                record_token_usage(
+                    usage.get("input_tokens", 0) or 0,
+                    usage.get("output_tokens", 0) or 0,
+                )
+            content = data.get("content", [])
+            if content and len(content) > 0:
+                text_response = content[0].get("text", "")
+                cleaned_text = re.sub(r"^```json\s*", "", text_response.strip(), flags=re.MULTILINE)
+                cleaned_text = re.sub(r"```$", "", cleaned_text.strip(), flags=re.MULTILINE).strip()
+                return json.loads(cleaned_text)
+            raise ValueError("Invalid content structure in Claude API response")
+
+        return self._logged_call("claude", _invoke, model=self.claude_model)
 
     @retry(
         stop=stop_after_attempt(3),
@@ -575,27 +609,36 @@ class LLMService:
         """
         Call Gemini API for structured JSON response.
         """
-        payload = {
-            "systemInstruction": {
-                "parts": [{"text": system_instruction}]
-            },
-            "contents": [
-                {"parts": [{"text": user_content}]}
-            ],
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "responseSchema": response_schema,
-                "temperature": 0.1
+        def _invoke() -> dict:
+            payload = {
+                "systemInstruction": {
+                    "parts": [{"text": system_instruction}]
+                },
+                "contents": [
+                    {"parts": [{"text": user_content}]}
+                ],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": response_schema,
+                    "temperature": 0.1
+                }
             }
-        }
-        data = self._execute_gemini_request(payload, api_key)
-        candidates = data.get("candidates", [])
-        if candidates:
-            content_parts = candidates[0].get("content", {}).get("parts", [])
-            if content_parts:
-                text_response = content_parts[0].get("text", "")
-                return json.loads(text_response)
-        raise ValueError("Invalid candidates structure in Gemini API response")
+            data = self._execute_gemini_request(payload, api_key)
+            usage_meta = data.get("usageMetadata") if isinstance(data, dict) else None
+            if isinstance(usage_meta, dict):
+                record_token_usage(
+                    usage_meta.get("promptTokenCount", 0) or 0,
+                    usage_meta.get("candidatesTokenCount", 0) or 0,
+                )
+            candidates = data.get("candidates", [])
+            if candidates:
+                content_parts = candidates[0].get("content", {}).get("parts", [])
+                if content_parts:
+                    text_response = content_parts[0].get("text", "")
+                    return json.loads(text_response)
+            raise ValueError("Invalid candidates structure in Gemini API response")
+
+        return self._logged_call("gemini", _invoke, model="gemini-3.1-flash-lite")
 
     @retry(
         stop=stop_after_attempt(3),
@@ -612,20 +655,31 @@ class LLMService:
         """
         Executes HTTP POST request to Ollama /api/generate endpoint with 120s minimum timeout and num_ctx=4096.
         """
-        url = base_url or self.ollama_base_url
-        endpoint = f"{url.rstrip('/')}/api/generate"
-        payload = {
-            "model": getattr(settings, "OLLAMA_MODEL", "qwen3:8b") or "qwen3:8b",
-            "prompt": prompt,
-            "stream": False,
-            "format": "json",
-            "options": {"num_ctx": 4096},
-            "num_ctx": 4096,
-        }
-        with httpx.Client(timeout=timeout) as client:
-            response = client.post(endpoint, json=payload)
-            response.raise_for_status()
-            return response.json()
+        ollama_model = getattr(settings, "OLLAMA_MODEL", "qwen3:8b") or "qwen3:8b"
+
+        def _invoke() -> dict:
+            url = base_url or self.ollama_base_url
+            endpoint = f"{url.rstrip('/')}/api/generate"
+            payload = {
+                "model": ollama_model,
+                "prompt": prompt,
+                "stream": False,
+                "format": "json",
+                "options": {"num_ctx": 4096},
+                "num_ctx": 4096,
+            }
+            with httpx.Client(timeout=timeout) as client:
+                response = client.post(endpoint, json=payload)
+                response.raise_for_status()
+                data = response.json()
+            if isinstance(data, dict):
+                record_token_usage(
+                    data.get("prompt_eval_count", 0) or 0,
+                    data.get("eval_count", 0) or 0,
+                )
+            return data
+
+        return self._logged_call("ollama", _invoke, model=ollama_model)
 
     def _normalize_contract_schema(self, data: Any) -> dict:
         """
@@ -724,7 +778,13 @@ class LLMService:
                 if not raw_text:
                     raw_text = "Sample contract text."
 
-                analysis = self.analyze_contract(raw_text, chunk_text=chunk_text)
+                with telemetry_context(
+                    task="analyze",
+                    document_id=doc_uuid,
+                    db_bind=session.get_bind() if session is not None else None,
+                    reset_chain=True,
+                ):
+                    analysis = self.analyze_contract(raw_text, chunk_text=chunk_text)
 
                 if doc:
                     clauses_db = session.query(Clause).filter(Clause.document_id == doc.id).all()
@@ -935,24 +995,25 @@ Analyze this text and extract:
 Return strictly a valid JSON object matching the schema.
 """
 
-        # Tier 0: Ollama Local API (checked first if OLLAMA_BASE_URL is set and healthy)
-        from app.services.ollama_service import OllamaService
-        if OllamaService.check_health():
-            try:
-                # Ensure Ollama only receives the specific chunk_text provided by the chunker to prevent VRAM overflow
-                if chunk_text is not None:
-                    target_chunk_text = chunk_text
-                else:
-                    from app.services.legal_chunker import split_legal_clauses
-                    chunks = split_legal_clauses(sanitized_text)
-                    if chunks and len(chunks) > 1:
-                        target_chunk_text = chunks[0]
-                    elif chunks:
-                        target_chunk_text = chunks[0][:8000]
+        with telemetry_context(task="analyze", reset_chain=True):
+            # Tier 0: Ollama Local API (checked first if OLLAMA_BASE_URL is set and healthy)
+            from app.services.ollama_service import OllamaService
+            if OllamaService.check_health():
+                try:
+                    # Ensure Ollama only receives the specific chunk_text provided by the chunker to prevent VRAM overflow
+                    if chunk_text is not None:
+                        target_chunk_text = chunk_text
                     else:
-                        target_chunk_text = sanitized_text[:8000]
+                        from app.services.legal_chunker import split_legal_clauses
+                        chunks = split_legal_clauses(sanitized_text)
+                        if chunks and len(chunks) > 1:
+                            target_chunk_text = chunks[0]
+                        elif chunks:
+                            target_chunk_text = chunks[0][:8000]
+                        else:
+                            target_chunk_text = sanitized_text[:8000]
 
-                ollama_user_content = f"""
+                    ollama_user_content = f"""
 Please analyze the following document content.
 
 ===BEGIN_DOC_{doc_hash}===
@@ -988,43 +1049,54 @@ Analyze this text and extract:
 11. recommendations: Actionable review recommendations.
 Return strictly a valid JSON object matching the schema.
 """
-                ollama_prompt = f"{system_instruction}\n\n{ollama_user_content}"
-                result = OllamaService._generate_json_with_retry(ollama_prompt, timeout=self.ollama_timeout)
-                if self._is_valid_contract_schema(result):
-                    normalized_result = self._normalize_contract_schema(result)
-                    return self._validate_and_calibrate_scores(normalized_result, sanitized_text)
-                logger.error("Ollama response missing required schema fields. Falling back to next tier.", extra={"tier": "ollama"})
-            except Exception as e:
-                logger.error("Ollama API failed. Falling back to next tier: %s", e, extra={"error": str(e), "tier": "ollama"})
+                    ollama_prompt = f"{system_instruction}\n\n{ollama_user_content}"
+                    result = self._logged_call(
+                        "ollama",
+                        lambda: OllamaService._generate_json_with_retry(ollama_prompt, timeout=self.ollama_timeout),
+                        task="analyze",
+                        model=getattr(settings, "OLLAMA_MODEL", "qwen3:8b"),
+                    )
+                    if self._is_valid_contract_schema(result):
+                        normalized_result = self._normalize_contract_schema(result)
+                        return self._validate_and_calibrate_scores(normalized_result, sanitized_text)
+                    logger.error("Ollama response missing required schema fields. Falling back to next tier.", extra={"tier": "ollama"})
+                except Exception as e:
+                    mark_tier_attempted("ollama")
+                    logger.error("Ollama API failed. Falling back to next tier: %s", e, extra={"error": str(e), "tier": "ollama"})
 
-        # Tier 1: Claude API
-        if self.anthropic_api_key:
-            try:
-                result = self._call_claude(system_instruction, user_content)
-                if self._is_valid_contract_schema(result):
-                    normalized_result = self._normalize_contract_schema(result)
-                    return self._validate_and_calibrate_scores(normalized_result, sanitized_text)
-                logger.error("Claude response missing required schema fields. Falling back to Gemini.", extra={"tier": "claude"})
-            except Exception as e:
-                logger.error("Claude API failed. Falling back to Gemini: %s", e, extra={"error": str(e), "tier": "claude"})
+            # Tier 1: Claude API
+            if self.anthropic_api_key:
+                try:
+                    result = self._call_claude(system_instruction, user_content)
+                    if self._is_valid_contract_schema(result):
+                        normalized_result = self._normalize_contract_schema(result)
+                        return self._validate_and_calibrate_scores(normalized_result, sanitized_text)
+                    mark_tier_attempted("claude")
+                    logger.error("Claude response missing required schema fields. Falling back to Gemini.", extra={"tier": "claude"})
+                except Exception as e:
+                    mark_tier_attempted("claude")
+                    logger.error("Claude API failed. Falling back to Gemini: %s", e, extra={"error": str(e), "tier": "claude"})
 
-        # Tier 2: Gemini API
-        effective_gemini_key = self.gemini_api_key or self.api_key
-        is_gemini_mocked = hasattr(self._call_gemini, "mock") or hasattr(self._call_gemini, "assert_called")
-        if effective_gemini_key or is_gemini_mocked:
-            try:
-                result = self._call_gemini(system_instruction, user_content, response_schema, effective_gemini_key or "mock-key")
-                if self._is_valid_contract_schema(result):
-                    normalized_result = self._normalize_contract_schema(result)
-                    return self._validate_and_calibrate_scores(normalized_result, sanitized_text)
-                logger.error("Gemini response missing required schema fields. Falling back to rule-based parser.", extra={"tier": "gemini"})
-            except Exception as e:
-                logger.error("Gemini API failed. Falling back to rule-based parser: %s", e, extra={"error": str(e), "tier": "gemini"})
+            # Tier 2: Gemini API
+            effective_gemini_key = self.gemini_api_key or self.api_key
+            is_gemini_mocked = hasattr(self._call_gemini, "mock") or hasattr(self._call_gemini, "assert_called")
+            if effective_gemini_key or is_gemini_mocked:
+                try:
+                    result = self._call_gemini(system_instruction, user_content, response_schema, effective_gemini_key or "mock-key")
+                    if self._is_valid_contract_schema(result):
+                        normalized_result = self._normalize_contract_schema(result)
+                        return self._validate_and_calibrate_scores(normalized_result, sanitized_text)
+                    mark_tier_attempted("gemini")
+                    logger.error("Gemini response missing required schema fields. Falling back to rule-based parser.", extra={"tier": "gemini"})
+                except Exception as e:
+                    mark_tier_attempted("gemini")
+                    logger.error("Gemini API failed. Falling back to rule-based parser: %s", e, extra={"error": str(e), "tier": "gemini"})
 
-        # Tier 3: Rule-based fallback
-        logger.warning("All LLM APIs failed or unconfigured. Executing rule-based fallback.", extra={"tier": "rule_based"})
-        raw_fallback = self._rule_based_fallback(sanitized_text)
-        return self._validate_and_calibrate_scores(raw_fallback, sanitized_text)
+            # Tier 3: Rule-based fallback
+            logger.warning("All LLM APIs failed or unconfigured. Executing rule-based fallback.", extra={"tier": "rule_based"})
+            record_rule_fallback(task="analyze")
+            raw_fallback = self._rule_based_fallback(sanitized_text)
+            return self._validate_and_calibrate_scores(raw_fallback, sanitized_text)
 
     def _rule_based_fallback(self, text: str) -> dict:
         """
@@ -1371,28 +1443,34 @@ Please perform a compliance audit on the following document text against the '{r
 Return strictly a valid JSON object with a 'violations' array.
 """
 
-        # Tier 1: Claude API
-        if self.anthropic_api_key:
-            try:
-                result = self._call_claude(system_instruction, user_content)
-                if isinstance(result, dict) and "violations" in result and isinstance(result["violations"], list):
-                    return result["violations"]
-            except Exception as e:
-                logger.error("Claude compliance API failed. Falling back to Gemini: %s", e, extra={"error": str(e), "tier": "claude"})
+        with telemetry_context(task="compliance", reset_chain=True):
+            # Tier 1: Claude API
+            if self.anthropic_api_key:
+                try:
+                    result = self._call_claude(system_instruction, user_content)
+                    if isinstance(result, dict) and "violations" in result and isinstance(result["violations"], list):
+                        return result["violations"]
+                    mark_tier_attempted("claude")
+                except Exception as e:
+                    mark_tier_attempted("claude")
+                    logger.error("Claude compliance API failed. Falling back to Gemini: %s", e, extra={"error": str(e), "tier": "claude"})
 
-        # Tier 2: Gemini API
-        effective_gemini_key = self.gemini_api_key or self.api_key
-        if effective_gemini_key:
-            try:
-                result = self._call_gemini(system_instruction, user_content, response_schema, effective_gemini_key)
-                if isinstance(result, dict) and "violations" in result and isinstance(result["violations"], list):
-                    return result["violations"]
-            except Exception as e:
-                logger.error("Gemini compliance API failed. Falling back to rule-based checker: %s", e, extra={"error": str(e), "tier": "gemini"})
+            # Tier 2: Gemini API
+            effective_gemini_key = self.gemini_api_key or self.api_key
+            if effective_gemini_key:
+                try:
+                    result = self._call_gemini(system_instruction, user_content, response_schema, effective_gemini_key)
+                    if isinstance(result, dict) and "violations" in result and isinstance(result["violations"], list):
+                        return result["violations"]
+                    mark_tier_attempted("gemini")
+                except Exception as e:
+                    mark_tier_attempted("gemini")
+                    logger.error("Gemini compliance API failed. Falling back to rule-based checker: %s", e, extra={"error": str(e), "tier": "gemini"})
 
-        # Tier 3: Rule-based compliance fallback
-        logger.warning("All LLM compliance APIs failed or unconfigured. Executing rule-based fallback.", extra={"tier": "rule_based"})
-        return self._rule_based_compliance_fallback(sanitized_text, rule_set)
+            # Tier 3: Rule-based compliance fallback
+            logger.warning("All LLM compliance APIs failed or unconfigured. Executing rule-based fallback.", extra={"tier": "rule_based"})
+            record_rule_fallback(task="compliance")
+            return self._rule_based_compliance_fallback(sanitized_text, rule_set)
 
     def _rule_based_quick_summary_fallback(self, text: str, filename: str = "") -> dict:
         """
@@ -1477,25 +1555,31 @@ Please generate a fast 2-3 sentence overview for the following document:
 Return strictly a valid JSON object matching the requested schema.
 """
 
-        # Tier 1: Claude API
-        if self.anthropic_api_key:
-            try:
-                result = self._call_claude(system_instruction, user_content)
-                if isinstance(result, dict) and "quick_summary" in result:
-                    return result
-            except Exception as e:
-                logger.error("Claude quick summary API failed. Falling back to Gemini: %s", e, extra={"error": str(e), "tier": "claude"})
+        with telemetry_context(task="summary", reset_chain=True):
+            # Tier 1: Claude API
+            if self.anthropic_api_key:
+                try:
+                    result = self._call_claude(system_instruction, user_content)
+                    if isinstance(result, dict) and "quick_summary" in result:
+                        return result
+                    mark_tier_attempted("claude")
+                except Exception as e:
+                    mark_tier_attempted("claude")
+                    logger.error("Claude quick summary API failed. Falling back to Gemini: %s", e, extra={"error": str(e), "tier": "claude"})
 
-        # Tier 2: Gemini API
-        effective_gemini_key = self.gemini_api_key or self.api_key
-        if effective_gemini_key:
-            try:
-                result = self._call_gemini(system_instruction, user_content, response_schema, effective_gemini_key)
-                if isinstance(result, dict) and "quick_summary" in result:
-                    return result
-            except Exception as e:
-                logger.error("Gemini quick summary API failed. Falling back to rule-based fallback: %s", e, extra={"error": str(e), "tier": "gemini"})
+            # Tier 2: Gemini API
+            effective_gemini_key = self.gemini_api_key or self.api_key
+            if effective_gemini_key:
+                try:
+                    result = self._call_gemini(system_instruction, user_content, response_schema, effective_gemini_key)
+                    if isinstance(result, dict) and "quick_summary" in result:
+                        return result
+                    mark_tier_attempted("gemini")
+                except Exception as e:
+                    mark_tier_attempted("gemini")
+                    logger.error("Gemini quick summary API failed. Falling back to rule-based fallback: %s", e, extra={"error": str(e), "tier": "gemini"})
 
-        # Tier 3: Rule-based fallback
-        return self._rule_based_quick_summary_fallback(sanitized_text, filename)
+            # Tier 3: Rule-based fallback
+            record_rule_fallback(task="summary")
+            return self._rule_based_quick_summary_fallback(sanitized_text, filename)
 
