@@ -16,6 +16,8 @@
 - [Detailed Usage](#detailed-usage)
 - [Configuration & Environment](#configuration--environment)
 - [Architecture & File Structure](#architecture--file-structure)
+- [Benchmarks & Evaluation](#benchmarks--evaluation)
+- [Known Limitations & Legal Disclaimer](#known-limitations--legal-disclaimer)
 - [Data Model / Schema](#data-model--schema)
 - [Tests](#tests)
 - [CI/CD](#cicd)
@@ -42,14 +44,17 @@ This is an active MVP, not a finished product — several pieces (real OCR, real
 ## Key Features
 
 - Document upload with file-type and size validation
-- Text extraction from native PDFs, with a scanned-document fallback path
+- Text extraction from native PDFs/DOCX, with a scanned-document Tesseract OCR fallback path
 - LLM-based clause extraction, risk scoring, and plain-English summarization
+- Source-linked plain-English clause explanations with exact/normalized/fuzzy span highlighting (`unverified` explanations gated behind original text first)
+- Guided-reading document outline rail with estimated reading times, severities, and explanation status
+- Approximate English readability measurement (Flesch-Kincaid grade & reading ease) per clause and document
+- Document Q&A with clickable excerpts and flagged claim-to-citation verification (`CITATION_VERIFY_ENABLED`)
+- Central anonymized LLM call telemetry (`llm_call_logs`) and admin feedback summary metrics
 - Structured JSON output validated against a schema — no free-text parsing
-- Interactive document viewer: click a flagged clause to highlight and scroll to it in the source text
 - Clean, printable memorandum-style report export
 - Full audit logging of every document action
 - Database auto-switching: SQLite locally, Postgres/Supabase in production, zero config changes
-- Admin view of audit logs
 - **PySpark batch analytics** *(experimental, not part of the core product)* — risk distribution, clause frequency, temporal trends over the document corpus
 - **Apache Kafka event streaming** *(experimental, not part of the core product)* — decoupled document lifecycle events (uploaded → processing → completed → failed)
 - **Star schema data modelling** *(experimental, not part of the core product)* — dimensional model with fact tables, SCD Type 2 tracking for document re-analysis history
@@ -63,7 +68,7 @@ This is an active MVP, not a finished product — several pieces (real OCR, real
 
 ## Demo & Core Views
 
-Run the stack locally, then open the dashboard and upload a sample file:
+Run the stack locally, then open the dashboard and upload a sample file (see the [2-Minute Demo Script](./docs/architecture/demo-script.md)):
 ```bash
 docker compose up --build
 # then visit http://localhost:3000 and upload a PDF from /test-documents
@@ -154,7 +159,14 @@ curl http://localhost:8000/api/v1/documents/3f1c2e4a-...
 | Variable | Service | Required | Default / Notes |
 |---|---|---|---|
 | `DATABASE_URL` | backend | No | Omit for local SQLite (`legal.db`); set for Postgres/Supabase |
-| `GEMINI_API_KEY` | backend | No | Enables real LLM analysis; falls back to rule-based parsing without it |
+| `GEMINI_API_KEY` | backend | No | Enables real LLM analysis & embeddings; falls back to rule-based parsing without it |
+| `ANTHROPIC_API_KEY` | backend | No | Optional Tier 1 Claude API (also acts as distinct L2 judge tier alongside Gemini) |
+| `OLLAMA_BASE_URL` | backend | No | Optional local Ollama endpoint for Tier 3 generation or offline L2 verification |
+| `RETRIEVAL_MODE` | backend | No | Default `dense` (`bm25`, `hybrid`, `hybrid_rerank` optional) |
+| `CITATION_VERIFY_ENABLED` | backend | No | Default `false`; set `true` to enable claim-to-citation verification & abstention filtering |
+| `FAITHFULNESS_JUDGE_ENABLED` | backend | No | Default `true`; distinct-tier L2 entailment judge when available |
+| `SIMPLIFY_ON_UPLOAD` | backend | No | Default `false`; manually click **Explain** or `POST /simplify` |
+| `LLM_CALL_LOGGING` | backend | No | Default `true`; logs latency/token/tier counts only (no prompts or text) |
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | backend, frontend | No (yet) | Needed once mock auth is replaced with real Supabase Auth |
 | `AUTH_MOCK_TOKEN` | backend | No | Local-dev-only token accepted by the mock auth layer |
 | `SENTRY_DSN` | backend, frontend | No | Error monitoring in staging/production |
@@ -179,7 +191,13 @@ Default ports: backend `8000`, frontend `3000`. Production recommendation: set `
       risk_service.py          → Safety score calculation and risk level classification
       compliance_service.py    → Rule-set compliance auditing (NDA, GDPR, Employment, etc.)
       embedding_service.py     → 768-dim vector embeddings + pgvector semantic search
+      retrieval_service.py     → Flagged dense / BM25 / RRF hybrid retrieval (`RETRIEVAL_MODE`)
       chat_service.py          → RAG-powered document Q&A with citation grounding
+      citation_verifier_service.py → Claim-to-citation verification (`CITATION_VERIFY_ENABLED`)
+      simplification_service.py    → Plain-English clause explanation, span linker & cache
+      faithfulness_service.py      → L1 deterministic checks + distinct-tier L2 judge
+      readability_service.py       → English Flesch-Kincaid grade, reading ease, avg sentence length
+      llm_telemetry.py             → Anonymized Core SQL call telemetry (`llm_call_logs`)
       spark_analytics_service.py    → PySpark batch analytics (experimental, not part of the core product)
       event_streaming_service.py    → Apache Kafka producer/consumer (experimental, not part of the core product)
       lakehouse_service.py          → Medallion architecture (experimental, not part of the core product)
@@ -189,8 +207,10 @@ Default ports: backend `8000`, frontend `3000`. Production recommendation: set `
       report_generator_service.py   → PDF/DOCX report generation via ReportLab
       storage_service.py            → Supabase Storage file operations
     /models             → SQLAlchemy ORM models + Pydantic v2 schemas
-    /workers            → Celery async tasks (document analysis pipeline)
+    /workers            → Celery async tasks (analysis & batch simplification pipelines)
     /core               → config, database, auth, security, logging, rate limiting
+  /alembic              → Versioned database migrations (current head: `e5f6a7b8c9d0`)
+  /evals                → Retrieval, faithfulness, citation & readability evaluation runners
   /migrations           → Deprecated legacy SQL scripts (use Alembic; see README_DEPRECATED.md)
     0001–0007           → Legacy OLTP schema scripts
     0008                → Legacy analytics star schema (experimental)
@@ -207,16 +227,30 @@ Default ports: backend `8000`, frontend `3000`. Production recommendation: set `
 /.github/workflows      → CI pipeline: lint, audit, test, build
 ```
 
+### Comprehension & Verification Layer
+
+For detailed architectural rationale, feature flags, and safe migration deployment order, see [`docs/architecture/comprehension-layer.md`](./docs/architecture/comprehension-layer.md).
+
+```mermaid
+flowchart LR
+    Upload["Document Upload (PDF/DOCX)"] --> Extract["OCR / Extraction (extracted_text)"]
+    Extract --> Analyze["Clause Extraction & Risk Flags"]
+    Analyze --> Explain["SimplificationService (span linker + source_hash cache)"]
+    Explain --> Faith["Faithfulness (L1 Floor -> Distinct L2 Judge)"]
+    Explain --> Read["Readability (Flesch-Kincaid, EN only)"]
+    Extract --> Retrieve["Retrieval (dense default; hybrid flagged)"]
+    Retrieve --> Chat["Grounded Q&A + CitationVerifierService"]
+```
+
 ### Data Flow
 
 ```
-Upload → OCR/Extract → [Kafka: document.uploaded]
-  → LLM Analyze (Claude/Gemini/Ollama) → Risk Score → Compliance Check
-    → [Kafka: document.analyzed]
-      → Chunk & Embed (768-dim pgvector) → ETL to Star Schema
-        → [Kafka: document.completed]
-          → Report Generate → Notify User
+Upload → OCR/Extract → Analyze Clauses/Risks → Chunk & Embed (768-dim pgvector)
+  → Plain-English Explain + Readability → Grounded Q&A Chat + Citation Verifier
+  → Exportable Report & Audit Log
 ```
+
+*Experimental big-data pipeline modules (Kafka -> Spark -> Delta Lake -> Star Schema) remain isolated and disabled in core synchronous processing.*
 
 ### ETL / Data Modelling Layer *(experimental, not part of the core product)*
 
@@ -235,6 +269,46 @@ The analytics layer implements an experimental **star schema** dimensional model
 
 
 
+## Benchmarks & Evaluation
+
+All reported numbers come directly from project evaluation runs; sample sizes `(n)` and environment caveats are listed alongside each metric.
+
+### 1. Clause Extraction on CUAD v1 (`seed=42`)
+| Run | Sample Size | Tier | Micro P | Micro R | Micro F1 | Macro F1 | Non-Zero Categories |
+|---|---|---|---:|---:|---:|---:|---|
+| Saved baseline (`cuad_real_30_benchmark.json`) | `n=30` contracts | Gemini | 0.8357 | 0.5801 | **0.6848** | 0.5354 | 31 of 41 |
+| Phase 0 re-run (`cuad_real_30_phase0_rerun.json`) | `n=30` contracts | `gemini-3.1-flash-lite` (`224.47 s`) | 0.8299 | 0.5801 | **0.6829** | **0.5444** | 30 of 41 |
+
+### 2. Retrieval Evaluation (`retrieval_eval_5.json`, Cached Gemini Embeddings)
+> **Caveats (`n=5` CUAD contracts):** Evaluates `205` queries (`71` answerable, `134` unanswerable). Expanding to `--contracts 10` hit Google AI Studio free-tier `429` daily limits, so vectors were cached and re-evaluated offline (`2,000` bootstrap resamples, `seed=42`). Optional `requirements-ml.txt` (`CrossEncoder`) is not installed locally, so `hybrid_rerank` fails open to `hybrid`.
+
+| Chunking | Mode | Recall@5 | MRR | nDCG@10 | Mode AUROC | Dense Signal AUROC | p95 Latency (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **A** (`legal_chunker`) | `dense` *(active default)* | 0.6150 | 0.5232 | 0.5195 | **0.7841** | **0.7841** | 4.21 |
+| **A** (`legal_chunker`) | `bm25` | 0.6127 | 0.4870 | 0.5117 | 0.6938 | **0.7841** | 15.97 |
+| **A** (`legal_chunker`) | `hybrid` *(RRF k=60)* | 0.6596 | 0.5687 | 0.5612 | 0.4509 | **0.7841** | 14.76 (`+10.55 ms`) |
+| **C** (`heading_prepended`, eval-only) | `hybrid` | 0.6690 | 0.5817 | 0.5615 | 0.4775 | **0.7894** | 10.92 |
+
+- **Hybrid vs Dense decision:** `A:hybrid` `Recall@5 Δ = +0.0446 [-0.0352, +0.1268]` and `MRR Δ = +0.0455 [-0.0069, +0.1013]` (`95%` bootstrap CIs both include zero), whereas `nDCG@10 Δ = +0.0417 [+0.0058, +0.0781]`. **Hybrid retrieval showed no statistically significant Recall@5 gain at `n=5` contracts**, so `RETRIEVAL_MODE` remains `"dense"`. Computing abstention from dense top-chunk similarity preserves `0.7841` AUROC alongside hybrid retrieval.
+- **Long-document stress benchmark (`n=25` shifted CUAD queries):** At ~50 pages (`156.7k` chars), `S3 hybrid` Recall@5 `0.3267` vs `S2 dense` `0.2400`; at ~100 pages (`460.5k` chars), `S2 dense` `0.2400` vs un-reranked `S3` `0.1600`.
+
+### 3. Comprehension, Readability & Citation Fault Benchmarks
+| Evaluation | Dataset & Role | Sample Size `(n)` | Measured Result | Caveats |
+|---|---|---|---|---|
+| Explanation L1 check (`run_faithfulness_eval.py`) | `explain_faults.jsonl` **(development set)** | `n=12` faults, `n=8` controls | `12/12` (`100.0%`) caught, `0/8` (`0.0%`) FP | **L1 only** (no L2 judge active in sandbox) |
+| Sample contract explanations (`phase1_acceptance.json`) | `test-documents/` (`6` synthetic contracts) | `n=24` clauses, `n=45` sentences | `97.78%` (`44/45`) linked; `55.6%` sentences supported | Gemini-only (`judge_tier="none"`, capped at `needs_review`; `0/24` verified) |
+| Source -> Explained Readability (`readability_eval.json`) | `test-documents/` (`6` synthetic contracts) | `n=23` Gemini-explained clauses | Mean grade **`13.57` -> `7.67`** | Approximate Flesch-Kincaid formulas; English only |
+| Citation fault check (`run_citation_eval.py`) | `citation_faults.jsonl` **(development set)** | `n=26` (`16` faults, `10` controls) | `16/16` (`100.0%`) caught, `0/10` (`0.0%`) FP | **L1 only**; use `--live` with local Ollama or Claude to include L2 judge; pass `--file <path>` for held-out sets |
+| Human comprehension study (`docs/user_study/`) | Counterbalanced protocol + `analyze_study.py` | `n=0` participants run | Scaffolding prepared | Planned `n=5..15` small-sample study |
+
+## Known Limitations & Legal Disclaimer
+
+- **Not Legal Advice:** Every extracted clause, plain-English explanation, readability score, and grounded Q&A answer assists initial review and **never replaces a licensed lawyer**.
+- **Fault Sets Are Development Sets:** Both `explain_faults.jsonl` (`12` faults, `8` controls) and `citation_faults.jsonl` (`16` faults, `10` controls) are small synthetic development suites used during engineering verification. Run `python evals/run_citation_eval.py --file <your_held_out.jsonl> [--live]` to test on independent held-out data.
+- **L2 Judge Environment Requirement:** Offline L1 rules cannot catch semantic paraphrasing errors without a live distinct-tier L2 judge (`OLLAMA_BASE_URL` locally or `ANTHROPIC_API_KEY` alongside Gemini). Numbers collected without a running judge are explicitly marked **L1 only**.
+- **Small Retrieval Sample & Readability Scope:** Retrieval comparisons cover `n=5` CUAD contracts (`71` answerable queries), where hybrid gain was not statistically significant (`95%` CI included zero). Readability formulas (`textstat` / `pyphen` Flesch-Kincaid) are approximate and restricted to English text.
+- **Deferred Features:** Automated coverage extraction (`GET /coverage`), an MCP `get_clause_explanation` tool, statute grounding, and non-English explanations (Hindi) are out of scope for v1.1.
+
 ## Data Model / Schema
 
 ### OLTP Layer (Operational)
@@ -245,11 +319,14 @@ The analytics layer implements an experimental **star schema** dimensional model
 | `organizations` | id, name, plan |
 | `documents` | id, user_id, filename, status, safety_score, risk_level |
 | `extracted_text` | id, document_id, content, method, parsing_confidence |
-| `clauses` | id, document_id, clause_type, clause_text, confidence_score, category |
+| `clauses` | id, document_id, clause_type, clause_text, confidence_score, category, start_char, end_char, offset_confidence |
+| `clause_explanations` | id, document_id, clause_id, language, explanation_text, sentences, glossary, faithfulness_score, faithfulness_status, generator_tier, judge_tier, source_hash, reading_grade_source, reading_grade_explained |
+| `explanation_feedback` | id, explanation_id, user_id, helpful, comment, created_at |
 | `risk_flags` | id, clause_id, severity, explanation |
 | `compliance_checks` | id, document_id, rule_set, result |
 | `document_chunks` | id, document_id, chunk_text, chunk_index, embedding (vector 768) |
-| `chat_messages` | id, document_id, user_id, role, content, citations, confidence |
+| `chat_messages` | id, document_id, user_id, role, content, citations, confidence, grounding_score |
+| `llm_call_logs` | id, request_id, document_id, user_id, task, tier_used, fallback_depth, latency_ms, input_tokens, output_tokens, est_cost_usd, success |
 | `deep_extractions` | id, document_id, deal_terms, obligations, risk_flags, redline_suggestions |
 | `reports` | id, document_id, format, file_url |
 | `audit_logs` | id, document_id, action, created_at |
@@ -277,7 +354,7 @@ The analytics layer implements an experimental **star schema** dimensional model
 | `v_user_activity_metrics` | SUM, FIRST_VALUE, NTILE quartiles |
 | `v_compliance_violation_cumulative` | SUM (unbounded preceding), PERCENT_RANK |
 
-Full schema: [`backend/migrations/`](./backend/migrations/).
+Full schema: [`backend/alembic/`](./backend/alembic/) (deprecated legacy SQL scripts remain archived under `backend/migrations/`).
 
 ### Database Migrations (Alembic)
 
@@ -366,9 +443,9 @@ docker compose up --build
 ```
 
 **Production:**
-1. Frontend → **Vercel** (connect the GitHub repo, auto-deploys on push to `main`)
+1. Database → **Supabase** (managed Postgres + pgvector): **back up database, run `cd backend && alembic upgrade head` BEFORE deploying code** (ORM maps `clauses` offsets and `chat_messages.grounding_score`). See [Deployment order and rollback](./docs/architecture/comprehension-layer.md#4-deployment-order-and-rollback).
 2. Backend → **Render** (Docker web service, set env vars in the Render dashboard)
-3. Database → **Supabase** (managed Postgres + pgvector)
+3. Frontend → **Vercel** (connect the GitHub repo, auto-deploys on push to `main`)
 
 Recommended production strategy: containerized backend + managed Postgres + secrets stored in the hosting provider's environment-variable manager — never in the repo.
 
@@ -443,6 +520,9 @@ Built with [Next.js](https://nextjs.org), [FastAPI](https://fastapi.tiangolo.com
 ## Appendix
 
 - Architecture & schema: [`legal-analyzer-architecture.md`](./legal-analyzer-architecture.md)
+- Comprehension & verification architecture: [`docs/architecture/comprehension-layer.md`](./docs/architecture/comprehension-layer.md)
+- 2-minute demo script: [`docs/architecture/demo-script.md`](./docs/architecture/demo-script.md)
+- User study protocol & analyzer: [`docs/user_study/protocol.md`](./docs/user_study/protocol.md)
 - AI agent conventions: [`AGENTS.md`](./AGENTS.md)
 
 **Command summary:**

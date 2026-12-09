@@ -232,6 +232,17 @@ export const PlainEnglishPanel = ({
                 </div>
               )}
 
+              {activeExplanation.reading_grade_source !== null &&
+                activeExplanation.reading_grade_explained !== null && (
+                  <p className="text-[11px] text-[var(--text-muted)] border-t border-[var(--border-subtle)] pt-2">
+                    Reading grade {Math.round(activeExplanation.reading_grade_source)} to{" "}
+                    {Math.round(activeExplanation.reading_grade_explained)}{" "}
+                    <span className="text-[10px]">
+                      (approximate automated formulas; English only)
+                    </span>
+                  </p>
+                )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] text-[var(--text-muted)]">Was this helpful?</span>

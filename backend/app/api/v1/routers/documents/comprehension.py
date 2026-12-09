@@ -22,8 +22,11 @@ from app.core.tracing import get_trace_id
 from app.models.database_models import AutomationRun, Clause, ClauseExplanation, ExplanationFeedback, User
 from app.models.schemas import (
     ClauseExplanationResponse,
+    ClauseReadabilityItemResponse,
     DocumentExplanationsResponse,
     DocumentOutlineResponse,
+    DocumentReadabilityResponse,
+    DocumentReadabilitySummaryResponse,
     ExplanationFeedbackRequest,
     ExplanationFeedbackResponse,
     ExplanationSentenceResponse,
@@ -33,6 +36,7 @@ from app.models.schemas import (
     SimplifyTriggerResponse,
 )
 from app.services.audit_service import audit_service
+from app.services.readability_service import APPROX_READABILITY_NOTE, compute_readability
 from app.services.simplification_service import (
     DEFAULT_EXPLANATION_DISCLAIMER,
     SUPPORTED_EXPLANATION_LANGUAGES,
@@ -485,4 +489,92 @@ def get_document_outline_endpoint(
         document_id=str(doc.id),
         total_reading_minutes=total_reading_minutes,
         sections=sections,
+    )
+
+
+def _mean_or_none(values: list[float | None]) -> float | None:
+    """Compute arithmetic mean over non-None float metrics, or return None."""
+    present = [float(v) for v in values if v is not None]
+    if not present:
+        return None
+    return round(sum(present) / len(present), 2)
+
+
+@router.get("/{document_id}/readability", response_model=DocumentReadabilityResponse)
+@limiter.limit("60/minute")
+def get_document_readability_endpoint(
+    request: Request,
+    document_id: str,
+    language: str = Query(default="en"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DocumentReadabilityResponse:
+    """
+    Compute source vs plain-English Flesch-Kincaid readability metrics across document clauses.
+    English only.
+    """
+    lang = _validate_language(language)
+    doc = get_accessible_document(db, document_id, current_user)
+
+    clauses = (
+        db.query(Clause)
+        .filter(Clause.document_id == doc.id)
+        .order_by(Clause.start_char.asc().nulls_last(), Clause.id.asc())
+        .all()
+    )
+    explanations_by_clause = {
+        row.clause_id: row
+        for row in db.query(ClauseExplanation)
+        .filter(
+            ClauseExplanation.document_id == doc.id,
+            ClauseExplanation.language == lang,
+        )
+        .all()
+    }
+
+    clause_items: list[ClauseReadabilityItemResponse] = []
+    for c in clauses:
+        src_metrics = compute_readability(c.clause_text or "", language=lang)
+        exp = explanations_by_clause.get(c.id)
+
+        src_grade = src_metrics.flesch_kincaid_grade
+        exp_grade: float | None = None
+        exp_ease: float | None = None
+        exp_asl: float | None = None
+
+        if exp is not None:
+            exp_metrics = compute_readability(exp.explanation_text or "", language=lang)
+            if exp.reading_grade_source is not None:
+                src_grade = float(exp.reading_grade_source)
+            exp_grade = (
+                float(exp.reading_grade_explained)
+                if exp.reading_grade_explained is not None
+                else exp_metrics.flesch_kincaid_grade
+            )
+            exp_ease = exp_metrics.reading_ease
+            exp_asl = exp_metrics.avg_sentence_length
+
+        clause_items.append(
+            ClauseReadabilityItemResponse(
+                clause_id=str(c.id),
+                source_grade=src_grade,
+                explained_grade=exp_grade,
+                reading_ease_source=src_metrics.reading_ease,
+                reading_ease_explained=exp_ease,
+                avg_sentence_length_source=src_metrics.avg_sentence_length,
+                avg_sentence_length_explained=exp_asl,
+            )
+        )
+
+    return DocumentReadabilityResponse(
+        document=DocumentReadabilitySummaryResponse(
+            source_grade=_mean_or_none([item.source_grade for item in clause_items]),
+            explained_grade=_mean_or_none([item.explained_grade for item in clause_items]),
+            reading_ease_source=_mean_or_none([item.reading_ease_source for item in clause_items]),
+            reading_ease_explained=_mean_or_none([item.reading_ease_explained for item in clause_items]),
+            avg_sentence_length_source=_mean_or_none([item.avg_sentence_length_source for item in clause_items]),
+            avg_sentence_length_explained=_mean_or_none([item.avg_sentence_length_explained for item in clause_items]),
+            note=APPROX_READABILITY_NOTE,
+        ),
+        clauses=clause_items,
     )

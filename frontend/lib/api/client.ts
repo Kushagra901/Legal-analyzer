@@ -9,6 +9,7 @@ import type {
   ClauseExplanation,
   DocumentExplanationsResponse,
   DocumentOutlineResponse,
+  DocumentReadabilityResponse,
   ExplanationFeedbackRequest,
   ExplanationFeedbackResponse,
   SimplifyStatusResponse,
@@ -154,10 +155,14 @@ export interface ClauseReviewResponse {
 }
 
 export interface ChatCitationResponse {
-  clause_id?: string;
+  clause_id?: string | null;
   clause_type: string;
   snippet: string;
-  section_reference?: string;
+  section_reference?: string | null;
+  chunk_id?: string | null;
+  verdict?: "verified" | "weak" | "unsupported" | null;
+  support_score?: number | null;
+  dropped?: boolean | null;
 }
 
 export interface SourceChunk {
@@ -173,6 +178,7 @@ export interface ChatMessageResponse {
   citations: ChatCitationResponse[];
   confidence: string;
   disclaimer: string;
+  grounding_score?: number | null;
 }
 
 export interface ChatHistoryItem {
@@ -180,7 +186,8 @@ export interface ChatHistoryItem {
   role: "user" | "assistant";
   content: string;
   citations: ChatCitationResponse[];
-  confidence?: string;
+  confidence?: string | null;
+  grounding_score?: number | null;
   created_at: string;
 }
 
@@ -578,6 +585,23 @@ const getDocumentOutline = async (
   return res.json();
 };
 
+const getDocumentReadability = async (
+  documentId: string,
+  language = "en"
+): Promise<DocumentReadabilityResponse> => {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ language });
+  const res = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${documentId}/readability?${params.toString()}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load readability summary.");
+  }
+  return res.json();
+};
+
 export const apiClient = {
   getDocuments,
   fetchDocuments: getDocuments,
@@ -603,6 +627,7 @@ export const apiClient = {
   getSimplifyStatus,
   submitExplanationFeedback,
   getDocumentOutline,
+  getDocumentReadability,
 };
 
 

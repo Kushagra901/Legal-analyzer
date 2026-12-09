@@ -84,3 +84,28 @@ export interface DocumentOutlineResponse {
   total_reading_minutes: number;
   sections: OutlineSection[];
 }
+
+export interface DocumentReadabilitySummary {
+  source_grade: number | null;
+  explained_grade: number | null;
+  reading_ease_source: number | null;
+  reading_ease_explained: number | null;
+  avg_sentence_length_source: number | null;
+  avg_sentence_length_explained: number | null;
+  note: string;
+}
+
+export interface ClauseReadabilityItem {
+  clause_id: string;
+  source_grade: number | null;
+  explained_grade: number | null;
+  reading_ease_source: number | null;
+  reading_ease_explained: number | null;
+  avg_sentence_length_source: number | null;
+  avg_sentence_length_explained: number | null;
+}
+
+export interface DocumentReadabilityResponse {
+  document: DocumentReadabilitySummary;
+  clauses: ClauseReadabilityItem[];
+}

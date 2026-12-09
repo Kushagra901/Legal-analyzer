@@ -303,6 +303,10 @@ class ChatCitationResponse(BaseModel):
     clause_type: str = Field(..., description="Type/category of the cited clause")
     snippet: str = Field(..., description="Relevant text excerpt from the clause")
     section_reference: str | None = Field(default=None, description="Section number reference (e.g. Section 8.2)")
+    chunk_id: str | None = Field(default=None, description="UUID of the cited document chunk when verified")
+    verdict: str | None = Field(default=None, description="Citation verification verdict: verified, weak, or unsupported")
+    support_score: float | None = Field(default=None, description="Citation support score in [0.0, 1.0]")
+    dropped: bool | None = Field(default=None, description="True if citation was filtered from display")
 
 
 class ChatResponse(BaseModel):
@@ -312,6 +316,7 @@ class ChatResponse(BaseModel):
     citations: list[ChatCitationResponse] = Field(default_factory=list, description="Clause citations supporting the answer")
     confidence: str = Field(default="MEDIUM", description="Answer confidence: HIGH, MEDIUM, or LOW")
     disclaimer: str = Field(default="This AI response assists document review and is not legal advice.", description="Legal disclaimer")
+    grounding_score: float | None = Field(default=None, description="Share of answer claims backed by at least one verified citation")
 
 
 class ChatHistoryItemResponse(BaseModel):
@@ -321,6 +326,7 @@ class ChatHistoryItemResponse(BaseModel):
     content: str = Field(..., description="Message text content")
     citations: list[ChatCitationResponse] = Field(default_factory=list, description="Citations if assistant message")
     confidence: str | None = Field(default=None, description="Confidence level if assistant message")
+    grounding_score: float | None = Field(default=None, description="Grounding score if assistant message")
     created_at: str = Field(..., description="ISO 8601 timestamp")
 
 
@@ -498,3 +504,34 @@ class DocumentOutlineResponse(BaseModel):
     document_id: str = Field(..., description="Document UUID")
     total_reading_minutes: int = Field(..., description="Total estimated reading time in minutes")
     sections: list[OutlineSectionResponse] = Field(default_factory=list)
+
+
+class DocumentReadabilitySummaryResponse(BaseModel):
+    """Document-level aggregate Flesch-Kincaid and reading ease metrics."""
+    source_grade: float | None = Field(default=None, description="Mean Flesch-Kincaid grade across source clauses")
+    explained_grade: float | None = Field(default=None, description="Mean Flesch-Kincaid grade across explained clauses")
+    reading_ease_source: float | None = Field(default=None, description="Mean Flesch reading ease for source clauses")
+    reading_ease_explained: float | None = Field(default=None, description="Mean Flesch reading ease for explanations")
+    avg_sentence_length_source: float | None = Field(default=None, description="Mean words per sentence in source clauses")
+    avg_sentence_length_explained: float | None = Field(default=None, description="Mean words per sentence in explanations")
+    note: str = Field(
+        default="Readability scores use approximate automated formulas (Flesch-Kincaid) for English text only.",
+        description="Calibration and language caveat",
+    )
+
+
+class ClauseReadabilityItemResponse(BaseModel):
+    """Per-clause source vs plain-English readability comparison."""
+    clause_id: str = Field(..., description="Clause UUID")
+    source_grade: float | None = Field(default=None, description="Source clause Flesch-Kincaid grade")
+    explained_grade: float | None = Field(default=None, description="Plain-English explanation Flesch-Kincaid grade")
+    reading_ease_source: float | None = Field(default=None)
+    reading_ease_explained: float | None = Field(default=None)
+    avg_sentence_length_source: float | None = Field(default=None)
+    avg_sentence_length_explained: float | None = Field(default=None)
+
+
+class DocumentReadabilityResponse(BaseModel):
+    """Response for GET /api/v1/documents/{document_id}/readability."""
+    document: DocumentReadabilitySummaryResponse
+    clauses: list[ClauseReadabilityItemResponse] = Field(default_factory=list)

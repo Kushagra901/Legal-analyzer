@@ -19,6 +19,32 @@ function nextMessageId(role: string): string {
   return `${role}-${messageSeq}`;
 }
 
+function formatGroundingLabel(score: number, content: string): string {
+  const sentences = (content || "")
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !s.toLowerCase().includes("not legal advice"));
+
+  let total = Math.max(1, sentences.length);
+  if (total === 1 && score > 0 && score < 1) {
+    for (let denom = 2; denom <= 10; denom += 1) {
+      const num = Math.round(score * denom);
+      if (Math.abs(score - num / denom) < 0.02) {
+        total = denom;
+        break;
+      }
+    }
+  }
+  const supported = Math.min(total, Math.max(0, Math.round(score * total)));
+  return `Grounding: ${supported} of ${total} claims supported`;
+}
+
+function verdictLabel(verdict?: string | null): string | null {
+  if (verdict === "verified") return "Verified";
+  if (verdict === "weak") return "Partial support";
+  return null;
+}
+
 export function DocumentChatDrawer({
   documentId,
   onSelectSnippet,
@@ -88,6 +114,7 @@ export function DocumentChatDrawer({
         content: response.answer,
         citations: response.citations || [],
         confidence: response.confidence,
+        grounding_score: response.grounding_score ?? null,
         created_at: new Date().toISOString()
       };
       setMessages((prev) => [...prev, assistantMessage]);
@@ -180,6 +207,7 @@ export function DocumentChatDrawer({
                     <div className="flex flex-wrap gap-1.5">
                       {msg.citations.map((cite, idx) => {
                         const snippetText = cite.snippet || cite.clause_type || "";
+                        const label = verdictLabel(cite.verdict);
                         const isMatch = Boolean(
                           activeSnippet &&
                           snippetText &&
@@ -192,13 +220,18 @@ export function DocumentChatDrawer({
                             type="button"
                             onClick={() => handleSnippetClick(snippetText)}
                             title={cite.snippet || "Click to jump to document source"}
-                            className={`text-[10px] px-2 py-0.5 font-mono border transition-colors cursor-pointer text-left ${
+                            className={`text-[10px] px-2 py-0.5 font-mono border transition-colors cursor-pointer text-left inline-flex items-center gap-1.5 ${
                               isMatch
                                 ? "bg-[#fef3c7] text-[#92400e] border-[#d97706] font-bold"
                                 : "bg-[var(--bg-page)] text-[var(--accent-primary)] border-[var(--border-subtle)] hover:bg-[var(--border-subtle)]"
                             }`}
                           >
-                            {cite.clause_type}
+                            <span>{cite.clause_type}</span>
+                            {label && (
+                              <span className="border-l border-[var(--border-subtle)] pl-1.5 font-sans text-[9px] uppercase tracking-wider text-[var(--text-main)]">
+                                {label}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -208,6 +241,18 @@ export function DocumentChatDrawer({
 
                 {msg.role === "assistant" && (
                   <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] space-y-1">
+                    {typeof msg.grounding_score === "number" &&
+                      msg.grounding_score === 0 &&
+                      msg.content.toLowerCase().includes("can't find that in this document") && (
+                        <div className="text-[var(--text-main)]">
+                          No retrieved excerpt verified a specific claim in the draft response, so unverified citations were withheld.
+                        </div>
+                      )}
+                    {typeof msg.grounding_score === "number" && (
+                      <div className="text-[var(--text-main)]">
+                        {formatGroundingLabel(msg.grounding_score, msg.content)}
+                      </div>
+                    )}
                     {msg.confidence && (
                       <div className="font-mono uppercase tracking-wider text-[var(--accent-primary)]">
                         Confidence: {msg.confidence}

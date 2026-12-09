@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     LLM_CALL_LOGGING: bool = True
 
+    # Phase 3: Citation Verification Feature Flags
+    CITATION_VERIFY_ENABLED: bool = False
+
     def validate_production_secrets(self) -> None:
         """
         Validates that critical security secrets are not left as defaults in production.

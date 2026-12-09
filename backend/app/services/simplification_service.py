@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.models.database_models import Clause, ClauseExplanation, ExtractedText
 from app.services.faithfulness_service import FaithfulnessService, _extract_json_object, _is_mocked
 from app.services.llm_service import LLMService
+from app.services.readability_service import compute_readability
 
 logger = logging.getLogger(__name__)
 
@@ -480,6 +481,8 @@ class SimplificationService:
             judge_tier = evaluated["judge_tier"]
 
         explanation_text = " ".join(s["text"] for s in final_sentences if s.get("text"))
+        source_readability = compute_readability(clause.clause_text or "", language=lang)
+        explained_readability = compute_readability(explanation_text, language=lang)
 
         try:
             if existing is None:
@@ -496,6 +499,8 @@ class SimplificationService:
                     generator_tier=generator_tier,
                     judge_tier=judge_tier,
                     source_hash=source_hash,
+                    reading_grade_source=source_readability.flesch_kincaid_grade,
+                    reading_grade_explained=explained_readability.flesch_kincaid_grade,
                 )
                 db.add(record)
             else:
@@ -508,6 +513,8 @@ class SimplificationService:
                 record.generator_tier = generator_tier
                 record.judge_tier = judge_tier
                 record.source_hash = source_hash
+                record.reading_grade_source = source_readability.flesch_kincaid_grade
+                record.reading_grade_explained = explained_readability.flesch_kincaid_grade
 
             db.commit()
             db.refresh(record)

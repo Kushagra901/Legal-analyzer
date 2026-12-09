@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_accessible_document, get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.limiter import is_internal_service_request, limiter
 from app.models import (
@@ -114,6 +115,16 @@ def chat_with_document(
             document_metadata={"filename": doc.filename, "document_id": str(doc.id)},
         )
 
+    if settings.CITATION_VERIFY_ENABLED and "grounding_score" not in answer_data:
+        answer_data = chat_service.verify_answer_citations(answer_data, chunks_data, generator_tier="unknown")
+
+    stored_citations = (
+        answer_data.get("_stored_citations", answer_data.get("citations", []))
+        if settings.CITATION_VERIFY_ENABLED
+        else answer_data.get("citations", [])
+    )
+    grounding_score = answer_data.get("grounding_score") if settings.CITATION_VERIFY_ENABLED else None
+
     # 4. Save both user question and assistant answer to chat_messages
     user_msg = ChatMessage(
         id=uuid.uuid4(),
@@ -132,8 +143,9 @@ def chat_with_document(
         conversation_id=conv_id,
         role="assistant",
         content=answer_data.get("answer", ""),
-        citations=answer_data.get("citations", []),
-        confidence=answer_data.get("confidence", "MEDIUM")
+        citations=stored_citations,
+        confidence=answer_data.get("confidence", "MEDIUM"),
+        grounding_score=grounding_score,
     )
     db.add(assistant_msg)
 
@@ -147,11 +159,19 @@ def chat_with_document(
     logger.info("Executed vector chat query for document %s", doc.id)
 
     citations_resp = []
-    if assistant_msg.citations:
-        for c in assistant_msg.citations:
+    if answer_data.get("citations"):
+        for c in answer_data["citations"]:
+            if c.get("dropped"):
+                continue
             citations_resp.append(ChatCitationResponse(
+                clause_id=c.get("clause_id"),
                 clause_type=c.get("clause_type", "Document Excerpt"),
-                snippet=c.get("snippet", "")
+                snippet=c.get("snippet", ""),
+                section_reference=c.get("section_reference"),
+                chunk_id=c.get("chunk_id") if settings.CITATION_VERIFY_ENABLED else None,
+                verdict=c.get("verdict") if settings.CITATION_VERIFY_ENABLED else None,
+                support_score=c.get("support_score") if settings.CITATION_VERIFY_ENABLED else None,
+                dropped=False if settings.CITATION_VERIFY_ENABLED and c.get("verdict") is not None else None,
             ))
 
     return ChatResponse(
@@ -159,7 +179,8 @@ def chat_with_document(
         source_chunks=source_chunks_resp,
         citations=citations_resp,
         confidence=assistant_msg.confidence,
-        disclaimer=answer_data.get("disclaimer", "This AI response assists document review and is not legal advice.")
+        disclaimer=answer_data.get("disclaimer", "This AI response assists document review and is not legal advice."),
+        grounding_score=grounding_score,
     )
 
 
@@ -183,9 +204,17 @@ def get_chat_history(
         citations_resp = []
         if msg.citations:
             for c in msg.citations:
+                if c.get("dropped"):
+                    continue
                 citations_resp.append(ChatCitationResponse(
+                    clause_id=c.get("clause_id"),
                     clause_type=c.get("clause_type", ""),
-                    snippet=c.get("snippet", "")
+                    snippet=c.get("snippet", ""),
+                    section_reference=c.get("section_reference"),
+                    chunk_id=c.get("chunk_id"),
+                    verdict=c.get("verdict"),
+                    support_score=c.get("support_score"),
+                    dropped=c.get("dropped"),
                 ))
         history.append(ChatHistoryItemResponse(
             id=str(msg.id),
@@ -193,6 +222,7 @@ def get_chat_history(
             content=msg.content,
             citations=citations_resp,
             confidence=msg.confidence,
+            grounding_score=msg.grounding_score,
             created_at=msg.created_at.isoformat() if msg.created_at else ""
         ))
 

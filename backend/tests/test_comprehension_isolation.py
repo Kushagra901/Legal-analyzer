@@ -117,12 +117,14 @@ def test_cross_tenant_user_blocked_from_all_comprehension_endpoints():
             json={"helpful": True},
         ),
         client.get(f"/api/v1/documents/{doc_id}/outline"),
+        client.get(f"/api/v1/documents/{doc_id}/readability"),
     ]
     for resp in checks:
         assert resp.status_code == 403
 
     _active_user.update({"id": OWNER_ID, "role": "user", "email": "owner@example.com"})
     assert client.get(f"/api/v1/documents/{doc_id}/outline").status_code == 200
+    assert client.get(f"/api/v1/documents/{doc_id}/readability").status_code == 200
 
 
 def test_phase2_endpoints_enforce_isolation_and_admin_rbac(monkeypatch):
@@ -147,9 +149,13 @@ def test_phase2_endpoints_enforce_isolation_and_admin_rbac(monkeypatch):
         == 403
     )
 
-    # Regular owner blocked from /admin/llm-stats (403); admin succeeds (200)
+    # Regular owner blocked from /admin/llm-stats & /admin/explanation-feedback-summary (403); admin succeeds (200)
     _active_user.update({"id": OWNER_ID, "role": "user", "email": "owner@example.com"})
     assert client.get("/api/v1/admin/llm-stats?days=7").status_code == 403
+    assert client.get("/api/v1/admin/explanation-feedback-summary").status_code == 403
 
     _active_user.update({"id": admin_id, "role": "admin", "email": "admin@example.com"})
     assert client.get("/api/v1/admin/llm-stats?days=7").status_code == 200
+    fb_sum = client.get("/api/v1/admin/explanation-feedback-summary")
+    assert fb_sum.status_code == 200
+    assert fb_sum.json() == {"total": 0, "helpful": 0, "not_helpful": 0}

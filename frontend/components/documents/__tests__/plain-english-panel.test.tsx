@@ -152,4 +152,46 @@ describe("PlainEnglishPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Original" }));
     expect(screen.getByText("Exact original contract clause text.")).toBeDefined();
   });
+
+  it("displays approximate English reading grade comparison when present", () => {
+    render(
+      <PlainEnglishPanel
+        documentId="doc-1"
+        clauseId="clause-3"
+        clauseText="Legal clause text."
+        initialExplanation={{
+          explanation_id: "exp-3",
+          document_id: "doc-1",
+          clause_id: "clause-3",
+          language: "en",
+          explanation_text: "Simple explanation.",
+          sentences: [
+            {
+              idx: 0,
+              text: "Simple explanation.",
+              source_quote: "Legal clause text.",
+              source_start: 0,
+              source_end: 18,
+              link_method: "exact",
+              faithfulness: "supported",
+              issues: [],
+            },
+          ],
+          glossary: [],
+          faithfulness_score: 1.0,
+          faithfulness_status: "verified",
+          generator_tier: "gemini",
+          judge_tier: "ollama",
+          reading_grade_source: 15.2,
+          reading_grade_explained: 8.1,
+          cached: true,
+          disclaimer: "This analysis assists document review and is not legal advice.",
+          created_at: "2026-12-09T10:00:00Z",
+        }}
+      />
+    );
+
+    expect(screen.getByText(/Reading grade 15 to 8/)).toBeDefined();
+    expect(screen.getByText(/approximate automated formulas; English only/)).toBeDefined();
+  });
 });

@@ -1,7 +1,7 @@
 # Legal Analyzer v1.1 Progress
 
 Plan: docs/plans/LEGAL_ANALYZER_IMPLEMENTATION_PLAN_v1.1.md (copied to docs/plans/ from root)
-Last updated: 2026-12-09   Agent session: S3
+Last updated: 2026-12-09   Agent session: S4
 
 ## Stage status
 | Stage | Branch | Status (not started / in progress / done) | Owner approval (yes/no) | Report file |
@@ -10,7 +10,7 @@ Last updated: 2026-12-09   Agent session: S3
 | S1 Phase 0 | phase-0-stabilize | done | yes | reports/PHASE_0_REPORT.md |
 | S2 Phase 1 | phase-1-explanations | done | yes | reports/PHASE_1_REPORT.md |
 | S3 Phase 2 | phase-2-retrieval-evals | done (Task 2.9 follow-up complete) | yes | reports/PHASE_2_REPORT.md |
-| S4 Phase 3 | phase-3-verification | not started | | reports/PHASE_3_REPORT.md |
+| S4 Phase 3 | phase-3-verification | done (awaiting review; untagged) | pending | reports/PHASE_3_REPORT.md |
 
 ## Task log
 | Task ID | Description | Status | Commit | Tests run (pass/fail) | Notes |
@@ -43,14 +43,23 @@ Last updated: 2026-12-09   Agent session: S3
 | 2.6 | Optional CUAD recall experiment | deferred | — | — | Deferred per approved S3 Stage Brief |
 | 2.7 | Add offline CI `.github/workflows/evals.yml`, `thresholds.yaml`, and 5-contract cached fixtures | done | 1a60eae | Offline CI gate passed on `cuad_ci_5`; exited `1` on deliberate regression (`min_recall_at_5=0.99`) | Thresholds derived strictly from measured 5-contract baseline (`tolerance: 0.02`) |
 | 2.8 | Run migration, isolation, full backend & frontend verification suites, and publish `PHASE_2_REPORT.md` | done | 3a1ee43 | Ruff `0` errors; Full pytest: `327 passed` (`200.39s`, `83%` cov); Fast CI: `296 passed` (`112.74s`, `80.26%` cov); Frontend: `tsc`/`eslint` `0` errors, Vitest `12 files / 27 passed` (`18.54s`) | `npm run build` not verified in agent environment |
-| 2.9 | Add dual abstention AUROC (mode score + dense top-chunk similarity), paired 95% bootstrap CIs (`dense` vs `hybrid`), and `<= 50 ms` added p95 latency amendment | done | *(this commit)* | Ruff `0` errors; Full pytest: `328 passed` (`188.47s`, `83%` cov); Fast CI: `297 passed` (`137.57s`, `80.28%` cov); Task 2.9 targeted: `14 passed` (`12.42s`); cached `--offline` evals updated | Zero API quota used; `A:hybrid` `Recall@5 Δ=+0.0446 [-0.0352, +0.1268]` crosses zero (`+10.55 ms` added p95 passes `<= 50 ms`); `RETRIEVAL_MODE` kept `"dense"` pending owner confirmation |
+| 2.9 | Add dual abstention AUROC (mode score + dense top-chunk similarity), paired 95% bootstrap CIs (`dense` vs `hybrid`), and `<= 50 ms` added p95 latency amendment | done | `7354be5` | Ruff `0` errors; Full pytest: `328 passed` (`188.47s`, `83%` cov); Fast CI: `297 passed` (`137.57s`, `80.28%` cov); Task 2.9 targeted: `14 passed` (`12.42s`); cached `--offline` evals updated | Zero API quota used; `A:hybrid` `Recall@5 Δ=+0.0446 [-0.0352, +0.1268]` crosses zero (`+10.55 ms` added p95 passes `<= 50 ms`); `RETRIEVAL_MODE` kept `"dense"` pending owner confirmation |
+| 3.1 | Add `CITATION_VERIFY_ENABLED=False`, `ChatMessage.grounding_score`, migration `e5f6a7b8c9d0` (`down_revision=d4e5f6a7b8c9`), `CitationVerifierService`, `chat_service`/`chat.py` wiring | done | *(this commit)* | `test_citation_verifier.py` + `test_verification_migration.py` + `alembic --sql` Postgres DDL + full pytest (`340 passed`) | Drops `unsupported` citations from responses while storing `dropped=True` in DB JSON; falls back to `"I can't find that in this document"` when 0 claims stay verified |
+| 3.2 | Add `Verified` / `Partial support` citation badges, click highlight, `"Grounding: X of Y claims supported"`, and abstention note in `DocumentChatDrawer` | done | *(this commit)* | Frontend `tsc`, `eslint`, Vitest (`12 files / 29 passed` including updated `document-chat-drawer.test.tsx`) | Preserves flag-off button text cleanly (`npm run build` not verified in sandbox) |
+| 3.3 | Add `ReadabilityService` (`textstat` + offline `pyphen` fallback), populate `reading_grade_*`, mount `GET /readability`, and show reading grade drop in `PlainEnglishPanel` | done | *(this commit)* | `test_readability_service.py` + `test_comprehension_isolation.py` + `plain-english-panel.test.tsx` + live `run_readability_eval.py` | Pin `textstat==0.7.13`; English only; mean grade `13.57 -> 7.67` (`n=23` Gemini clauses across 6 docs) |
+| 3.4 | Optional coverage service & `GET /coverage` | skipped | — | — | Skipped per owner S4 scope directive |
+| 3.5 | Optional MCP `get_clause_explanation` tool | skipped | — | — | Skipped per owner S4 scope directive |
+| 3.6 | Add `docs/user_study/` scaffolding (`protocol.md`, `consent.md`, `passages.md`, `results_template.csv`, `analyze_study.py`) and `GET /api/v1/admin/explanation-feedback-summary` | done | *(this commit)* | `test_citation_eval_cli.py` (study analyzer unit test) + `test_comprehension_isolation.py` (admin RBAC) | `n=0` human participants run to date |
+| 3.7 | Build `citation_faults.jsonl` (`26` dev cases), `run_citation_eval.py` (`--file`, `--live`), `run_faithfulness_eval.py` (`--live`) | done | *(this commit)* | `run_citation_eval.py`: `16/16` caught, `0/10` FP (**L1 only**); `run_faithfulness_eval.py`: `12/12` caught, `0/8` FP (**L1 only**) | Documented `--live` second-tier prerequisites; zero tuning on held-out files |
+| 3.8 | Write `docs/architecture/comprehension-layer.md` (with `"Deployment order and rollback"`), `demo-script.md`, and update `README.md` (`R4`) with measured metrics and caveats | done | *(this commit)* | Verified against ledger & CI offline gate | Did **not** create `v1.1` tag per owner Rule `(f)` |
+| 3.9 | Run migration upgrade/downgrade, isolation, ruff, fast CI & full pytest, frontend checks, and publish `PHASE_3_REPORT.md` | done | *(this commit)* | Ruff `0` errors; Full pytest `340 passed` (`174.19s`, `84%` cov); Fast CI `309 passed` (`107.27s`, `80.96%` cov); Vitest `12 files / 29 passed` (`17.44s`) | Ready for owner approval |
 
 ## Metrics ledger (measured values only)
 | Metric | How measured | Baseline | After | Phase |
 |---|---|---|---|---|
-| Backend tests (count, runtime) | `.\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing --tb=short -q` | 286 passed, 448.03 s (44 `test_*.py` files) | Phase 0: 288 passed, 138.87 s; Phase 1: 309 passed, 155.33 s; Phase 2: 328 passed, 188.47 s (fast CI `-m "not slow and not postgres"`: 297 passed, 31 deselected, 137.57 s) | 0 to 3 |
-| Backend line coverage | `pytest --cov=app` | 82% (4,903 stmts, 861 miss) | Phase 0: 83% (4,996 stmts, 860 miss); Phase 1: 83% (6,014 stmts, 1,029 miss); Phase 2: 83% (6,510 stmts, 1,088 miss; fast CI: 80.28%) | 0 to 3 |
-| Frontend tests & lint | `npx tsc --noEmit && npm run lint && npm test` | 18 passed (6 files), lint clean; `npm run build` failed in offline proxy | Phase 0: 21 passed (8 files); Phase 1 & 2: 27 passed (12 files, 18.54 s), `tsc` + `eslint` clean; `npm run build` not verified in agent environment | 0 to 3 |
+| Backend tests (count, runtime) | `.\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing --tb=short -q` | 286 passed, 448.03 s (44 `test_*.py` files) | Phase 0: 288 passed (138.87 s); Phase 1: 309 passed (155.33 s); Phase 2: 328 passed (188.47 s); Phase 3: **340 passed** (`174.19 s`; fast CI: `309 passed, 31 deselected`, `107.27 s`) | 0 to 3 |
+| Backend line coverage | `pytest --cov=app` | 82% (4,903 stmts, 861 miss) | Phase 0: 83%; Phase 1: 83%; Phase 2: 83%; Phase 3: **84%** (`7,057` stmts, `1,148` miss; fast CI: `80.96%`) | 0 to 3 |
+| Frontend tests & lint | `npx tsc --noEmit && npm run lint && npm test` | 18 passed (6 files), lint clean; `npm run build` failed in offline proxy | Phase 0: 21 passed (8 files); Phase 1–2: 27 passed (12 files); Phase 3: **29 passed (12 files, `17.44 s`)**, `tsc` + `eslint` clean; `npm run build` not verified in sandbox | 0 to 3 |
 | CUAD micro P / R / F1 (30 contracts, seed 42) | `scripts/evaluate_contracts.py --cuad-path ./data/CUAD_v1.json --num-contracts 30 --seed 42` | 0.8357 / 0.5801 / 0.6848 (`cuad_real_30_benchmark.json`) | 0.8299 / 0.5801 / 0.6829 (Tier 2 `gemini-3.1-flash-lite`, `cuad_real_30_phase0_rerun.json`) | 0, 2 (optional) |
 | CUAD macro F1, non-zero categories | `cuad_real_30_benchmark.json` vs `cuad_real_30_phase0_rerun.json` | 0.5354, 31 of 41 | 0.5444, 30 of 41 | 0, 2 (optional) |
 | CUAD held-out micro F1 (different seed) | `evaluate_contracts.py` | | | 2 (optional) |
@@ -66,9 +75,9 @@ Last updated: 2026-12-09   Agent session: S3
 | Retrieval p95 latency per mode (ms) | `run_retrieval_eval.py` (`n=205` queries, Variant `A`, cached offline run) | `A:dense`: `4.21 ms` | `A:bm25`: `15.97 ms`; `A:hybrid`: `14.76 ms` (`+10.55 ms` added vs dense, passes `<= 50 ms` gate); `A:hybrid_rerank` *(fail-open to hybrid)*: `17.12 ms` (`+12.91 ms`) | 2 |
 | Long-doc results (50 and 100 pages) | `run_long_doc_benchmark.py` (`25` shifted CUAD queries) | `50p S2 dense`: Recall@5 `0.2400`, nDCG@10 `0.1633`, p95 `14.44 ms` (`3,221` tok); `100p S2 dense`: `0.2400` / `0.1369`, p95 `21.63 ms` (`3,419` tok) | `50p S3 hybrid` *(fail-open)*: Recall@5 `0.3267`, nDCG@10 `0.1752`, p95 `38.46 ms`; `100p S3 hybrid`: `0.1600` / `0.1037`, p95 `61.68 ms`; `S1` whole-doc `39,167`/`115,131` tok | 2 |
 | LLM fallback rate (%), avg est. cost per document | `llm_call_logs` & `GET /api/v1/admin/llm-stats` | Not tracked prior to Phase 2 | Verified via `test_llm_telemetry.py` (`66.67%` [`2/3`] mocked fallback rate, `$0.000135` per Gemini mocked call); live multi-doc `llm_call_logs` rate accumulates in production | 2 |
-| Citation-fault detection and false-positive rate (%) | `run_citation_eval.py` | | | 3 |
-| Mean reading grade, source to explained | `readability_service` | | | 3 |
-| Study accuracy and time (optional) | `analyze_study.py` | | | 3 |
+| Citation-fault detection and false-positive rate (%) | `run_citation_eval.py` (`citation_faults.jsonl` development set, `n=26`: `16` faults, `10` controls) | — | **100.0%** (`16/16` faults caught), **0.0%** false positives (`0/10` controls) — **L1 only** (`--live` judge inactive in offline sandbox) | 3 |
+| Mean reading grade, source to explained | `readability_service` (`readability_eval.py` across `6` `test-documents/`) | Mean source grade **`13.57`** (`n=23` clauses) | Mean explained grade **`7.67`** (`n=23` Gemini clauses; approximate Flesch-Kincaid, English only) | 3 |
+| Study accuracy and time (optional) | `analyze_study.py` (`docs/user_study/`) | Scaffolding prepared (`results_template.csv`) | `n=0` human participants run to date (protocol, consent, passages, and analyzer ready) | 3 |
 
 ## Plan edits proposed or approved
 - Approved (owner approved S0 and recommended plan adjustments on 2026-12-02):
@@ -90,7 +99,7 @@ Last updated: 2026-12-09   Agent session: S3
   13. **Approved Phase 3 (S4) scope & reporting standards:** Include optional Task `3.6` (user-study scaffolding); skip optional Tasks `3.4` (`coverage_service.py`) and `3.5` (MCP tool). In README and docs, use only measured metrics, always state sample size `(n)` and caveats, and describe the 12-fault `explain_faults.jsonl` suite as a **development set**.
 
 ## Open questions for the owner
-- Task `2.9` complete on `phase-2-retrieval-evals`; awaiting owner confirmation to keep `RETRIEVAL_MODE="dense"` (since `A:hybrid` `Recall@5 Δ` 95% CI `[-0.0352, +0.1268]` includes zero on `n=71 / 5` contracts) and start **S4 (`phase-3-verification`)** under the amended Phase 3 scope (with `3.6`, skipping `3.4`/`3.5`), plus owner labeling of `qa_manual.jsonl` and local `npm run build`.
+- S4 (Phase 3) complete on `phase-3-verification` (untagged, `RETRIEVAL_MODE="dense"`, `CITATION_VERIFY_ENABLED=False`): awaiting manual inspection of Postgres DDL (`e5f6a7b8c9d0` in `PHASE_3_REPORT.md`), optional `--file <heldout.jsonl> [--live]` citation-fault check, local `npm run build`, and `v1.1` release approval (plus ongoing optional owner labeling of `qa_manual.jsonl`).
 
 ## Discovered issues (out of scope)
 - Frontend `npm run build`: **not verified in agent environment** (`next/font/google` could not fetch `IBM Plex Sans` and `Newsreader` from `https://fonts.googleapis.com` in this proxy/offline environment during S0; owner will run locally).

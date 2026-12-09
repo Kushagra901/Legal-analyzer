@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.routers.admin import require_admin
 from app.core.database import get_db
 from app.core.limiter import limiter
-from app.models.database_models import LLMCallLog, User
+from app.models.database_models import ExplanationFeedback, LLMCallLog, User
 
 router = APIRouter()
 
@@ -47,6 +47,14 @@ class LLMStatsResponse(BaseModel):
     latency_ms: LatencyPercentiles
     tokens: TokenTotals
     est_cost_usd: float
+
+
+class ExplanationFeedbackSummaryResponse(BaseModel):
+    """Aggregated Clear vs Unclear counts across explanation_feedback rows."""
+
+    total: int = Field(default=0)
+    helpful: int = Field(default=0)
+    not_helpful: int = Field(default=0)
 
 
 def _percentile(sorted_values: list[int], q: float) -> int:
@@ -121,4 +129,25 @@ def get_llm_stats(
         ),
         tokens=TokenTotals(input=input_tokens, output=output_tokens),
         est_cost_usd=round(total_cost, 6),
+    )
+
+
+@router.get("/explanation-feedback-summary", response_model=ExplanationFeedbackSummaryResponse)
+@limiter.limit("30/minute")
+def get_explanation_feedback_summary(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> ExplanationFeedbackSummaryResponse:
+    """Return aggregate Clear (helpful=True) vs Unclear (helpful=False) feedback counts."""
+    total = db.query(ExplanationFeedback).count()
+    helpful = (
+        db.query(ExplanationFeedback)
+        .filter(ExplanationFeedback.helpful.is_(True))
+        .count()
+    )
+    return ExplanationFeedbackSummaryResponse(
+        total=total,
+        helpful=helpful,
+        not_helpful=max(0, total - helpful),
     )

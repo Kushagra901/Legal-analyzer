@@ -342,6 +342,7 @@ class ChatMessage(Base):
     content: str = Column(Text, nullable=False)
     citations = Column(JSON, default=list)
     confidence: str = Column(String(10), default="MEDIUM")
+    grounding_score: float | None = Column(Float, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
